@@ -1,0 +1,794 @@
+import AppKit
+import LinceCore
+import Quartz
+import UniformTypeIdentifiers
+
+/// NSOutlineView subclass: Finder keyboard behavior, focus tracking, pasteboard and Quick Look panel.
+final class FileOutlineView: NSOutlineView {
+    weak var controller: FileListViewController?
+
+    override var undoManager: UndoManager? { AppModel.shared.undoManager }
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { AppModel.shared.listHasFocus = true }
+        return ok
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok { AppModel.shared.listHasFocus = false }
+        return ok
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        switch event.keyCode {
+        case 36 where flags.isEmpty, 76 where flags.isEmpty: // Return / Enter: rename (Finder)
+            controller?.beginRename()
+        case 125 where flags == .command: // ⌘↓ open
+            controller?.openSelection(inNewTab: false)
+        case 126 where flags == .command: // ⌘↑ enclosing folder
+            controller?.tab?.goUp()
+        case 49 where flags.isEmpty: // Space: Quick Look
+            controller?.toggleQuickLook()
+        case 53: // Esc
+            if let panel = QLPreviewPanel.shared(), QLPreviewPanel.sharedPreviewPanelExists(), panel.isVisible {
+                panel.orderOut(nil)
+            } else {
+                super.keyDown(with: event)
+            }
+        default:
+            super.keyDown(with: event)
+        }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let point = convert(event.locationInWindow, from: nil)
+        let row = self.row(at: point)
+        if row >= 0, !selectedRowIndexes.contains(row) {
+            selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        } else if row < 0 {
+            deselectAll(nil)
+        }
+        return controller?.contextMenu()
+    }
+
+    // MARK: Responder-chain edit commands
+
+    @objc func copy(_ sender: Any?) { controller?.copySelectionToPasteboard() }
+    @objc func paste(_ sender: Any?) { controller?.pasteFromPasteboard(move: false) }
+    @objc func moveItemHere(_ sender: Any?) { controller?.pasteFromPasteboard(move: true) }
+    @objc func undo(_ sender: Any?) { AppModel.shared.undoManager.undo() }
+    @objc func redo(_ sender: Any?) { AppModel.shared.undoManager.redo() }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        switch item.action {
+        case #selector(copy(_:)): return selectedRow >= 0
+        case #selector(paste(_:)), #selector(moveItemHere(_:)): return FileListViewController.pasteboardURLs().isEmpty == false
+        case #selector(undo(_:)):
+            if let mi = item as? NSMenuItem { mi.title = AppModel.shared.undoManager.undoMenuItemTitle }
+            return AppModel.shared.undoManager.canUndo
+        case #selector(redo(_:)):
+            if let mi = item as? NSMenuItem { mi.title = AppModel.shared.undoManager.redoMenuItemTitle }
+            return AppModel.shared.undoManager.canRedo
+        default: return super.validateUserInterfaceItem(item)
+        }
+    }
+
+    // MARK: Quick Look panel control
+
+    nonisolated override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
+
+    nonisolated override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        MainActor.assumeIsolated {
+            panel.dataSource = controller
+            panel.delegate = controller
+        }
+    }
+
+    nonisolated override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        MainActor.assumeIsolated {
+            panel.dataSource = nil
+            panel.delegate = nil
+        }
+    }
+}
+
+/// Hosts one tab's outline view and keeps it in sync with the tab's FileTree.
+final class FileListViewController: NSViewController {
+    let outline = FileOutlineView()
+    private let scrollView = NSScrollView()
+    private(set) weak var tab: TabModel?
+    private let app = AppModel.shared
+    private var isRestoringSelection = false
+    private var isApplyingSort = false
+    private var appliedColumns: [Column] = []
+    private var renamingURL: URL?
+    private var renameCancelled = false
+    private var didRestoreScroll = false
+
+    init(tab: TabModel) {
+        self.tab = tab
+        super.init(nibName: nil, bundle: nil)
+        tab.listController = self
+        tab.tree.delegate = self
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        outline.controller = self
+        outline.dataSource = self
+        outline.delegate = self
+        outline.headerView = NSTableHeaderView()
+        outline.usesAlternatingRowBackgroundColors = false
+        outline.style = .inset
+        outline.rowHeight = 24
+        outline.intercellSpacing = NSSize(width: 6, height: 0)
+        outline.allowsMultipleSelection = true
+        outline.allowsEmptySelection = true
+        outline.allowsColumnReordering = true
+        outline.allowsColumnResizing = true
+        outline.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
+        outline.autoresizesOutlineColumn = false
+        outline.indentationPerLevel = 16
+        outline.allowsTypeSelect = true
+        outline.target = self
+        outline.doubleAction = #selector(doubleClicked(_:))
+        outline.registerForDraggedTypes([.fileURL])
+        outline.setDraggingSourceOperationMask(.every, forLocal: false)
+        outline.setDraggingSourceOperationMask([.copy, .move, .generic], forLocal: true)
+        outline.draggingDestinationFeedbackStyle = .regular
+
+        scrollView.documentView = outline
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.drawsBackground = false
+        view = scrollView
+        rebuildColumns()
+        buildHeaderMenu()
+    }
+
+    // MARK: Columns
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        fitNameColumn()
+    }
+
+    /// The Name column absorbs free space (Finder-like) so the other columns stay visible.
+    private func fitNameColumn() {
+        guard let name = outline.tableColumn(withIdentifier: .init(Column.name.rawValue)) else { return }
+        let available = scrollView.contentSize.width
+        let others = outline.tableColumns.filter { $0 !== name }.reduce(CGFloat(0)) { $0 + $1.width }
+        let spacing = outline.intercellSpacing.width * CGFloat(outline.numberOfColumns) + 24
+        let target = max(name.minWidth, available - others - spacing)
+        if abs(name.width - target) > 1 { name.width = target }
+    }
+
+    func rebuildColumns() {
+        let visible = Column.allCases.filter { app.prefs.visibleColumns.contains($0) }
+        guard visible != appliedColumns else { return syncSortIndicator() }
+        appliedColumns = visible
+        let widths = UserDefaults.standard.dictionary(forKey: "columnWidths") as? [String: Double] ?? [:]
+        for col in outline.tableColumns { outline.removeTableColumn(col) }
+        for col in visible {
+            let tc = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(col.rawValue))
+            tc.title = col.title
+            tc.width = widths[col.rawValue].map { CGFloat($0) } ?? col.defaultWidth
+            tc.minWidth = col == .name ? 120 : 50
+            tc.sortDescriptorPrototype = NSSortDescriptor(key: col.sortKey.rawValue, ascending: col == .name)
+            if col == .size { tc.headerCell.alignment = .right }
+            outline.addTableColumn(tc)
+            if col == .name { outline.outlineTableColumn = tc }
+        }
+        syncSortIndicator()
+        fitNameColumn()
+        outline.reloadData()
+        restoreAfterFullReload(tab?.tree.root)
+    }
+
+    private func syncSortIndicator() {
+        isApplyingSort = true
+        let order = app.prefs.sortOrder
+        outline.sortDescriptors = [NSSortDescriptor(key: order.key.rawValue, ascending: order.ascending)]
+        isApplyingSort = false
+    }
+
+    private func buildHeaderMenu() {
+        let menu = NSMenu()
+        for col in Column.allCases where col != .name {
+            let item = NSMenuItem(title: col.title, action: #selector(toggleColumn(_:)), keyEquivalent: "")
+            item.representedObject = col.rawValue
+            item.target = self
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        let ff = NSMenuItem(title: "Keep Folders on Top", action: #selector(toggleFoldersFirst(_:)), keyEquivalent: "")
+        ff.target = self
+        menu.addItem(ff)
+        menu.delegate = self
+        outline.headerView?.menu = menu
+    }
+
+    @objc private func toggleColumn(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let col = Column(rawValue: raw) else { return }
+        app.toggleColumn(col)
+    }
+
+    @objc private func toggleFoldersFirst(_ sender: Any?) {
+        app.toggleFoldersFirst()
+    }
+
+    func reloadVisibleCells() {
+        let rows = outline.rows(in: outline.visibleRect)
+        guard rows.length > 0 else { return }
+        outline.reloadData(forRowIndexes: IndexSet(integersIn: rows.location..<(rows.location + rows.length)),
+                           columnIndexes: IndexSet(integersIn: 0..<outline.numberOfColumns))
+    }
+
+    // MARK: Selection helpers
+
+    var selectedRows: [RowItem] {
+        outline.selectedRowIndexes.compactMap { outline.item(atRow: $0) as? RowItem }
+    }
+
+    var selectedURLs: [URL] { selectedRows.map(\.item.url) }
+
+    /// Items acted on by commands: the selection.
+    var targetURLs: [URL] { selectedURLs }
+
+    func select(urls: [URL]) {
+        let wanted = Set(urls.map { $0.standardizedFileURL.path })
+        var indexes = IndexSet()
+        for i in 0..<outline.numberOfRows {
+            if let row = outline.item(atRow: i) as? RowItem, wanted.contains(row.item.url.standardizedFileURL.path) {
+                indexes.insert(i)
+            }
+        }
+        guard !indexes.isEmpty else { return }
+        outline.selectRowIndexes(indexes, byExtendingSelection: false)
+        outline.scrollRowToVisible(indexes.first!)
+    }
+
+    var topVisiblePath: String? {
+        let r = outline.rows(in: outline.visibleRect)
+        guard r.length > 0, let row = outline.item(atRow: r.location) as? RowItem else { return nil }
+        return row.item.url.path
+    }
+
+    func focus() {
+        view.window?.makeFirstResponder(outline)
+    }
+
+    // MARK: Opening
+
+    @objc private func doubleClicked(_ sender: Any?) {
+        let row = outline.clickedRow
+        guard row >= 0, let item = outline.item(atRow: row) as? RowItem else { return }
+        let newTab = NSEvent.modifierFlags.contains(.command)
+        open(item.item, inNewTab: newTab)
+    }
+
+    func openSelection(inNewTab: Bool) {
+        let rows = selectedRows
+        if rows.count == 1 {
+            open(rows[0].item, inNewTab: inNewTab)
+        } else {
+            for row in rows {
+                if row.item.isContainer {
+                    app.newTab(at: row.item.url, select: false, after: tab)
+                } else {
+                    NSWorkspace.shared.open(row.item.url)
+                }
+            }
+        }
+    }
+
+    func open(_ item: FileItem, inNewTab: Bool) {
+        var target = item.url
+        var isFolder = item.isContainer
+        if item.isSymlink {
+            target = item.url.resolvingSymlinksInPath()
+            var isDir: ObjCBool = false
+            FileManager.default.fileExists(atPath: target.path, isDirectory: &isDir)
+            isFolder = isDir.boolValue && !(NSWorkspace.shared.isFilePackage(atPath: target.path))
+        }
+        if isFolder {
+            if inNewTab { app.newTab(at: target, after: tab) } else { tab?.navigate(to: target) }
+        } else {
+            NSWorkspace.shared.open(target)
+        }
+    }
+
+    // MARK: Rename
+
+    func beginRename() {
+        guard outline.selectedRowIndexes.count == 1 else { return }
+        beginRename(row: outline.selectedRow)
+    }
+
+    func selectAndRename(_ url: URL) {
+        tab?.pendingSelection = [url]
+        pendingRename = url
+        // The new item appears with the next listing; tree(_:didChange:) finishes the job.
+    }
+
+    private var pendingRename: URL?
+
+    private func beginRename(row: Int) {
+        guard let nameIndex = appliedColumns.firstIndex(of: .name),
+              let item = outline.item(atRow: row) as? RowItem else { return }
+        outline.scrollRowToVisible(row)
+        guard let cell = outline.view(atColumn: outline.column(withIdentifier: .init(Column.name.rawValue)), row: row,
+                                      makeIfNecessary: true) as? NameCellView else { return }
+        _ = nameIndex
+        renamingURL = item.item.url
+        renameCancelled = false
+        cell.name.stringValue = item.item.name
+        cell.name.isEditable = true
+        cell.name.isSelectable = true
+        cell.name.delegate = self
+        view.window?.makeFirstResponder(cell.name)
+        if let editor = cell.name.currentEditor() {
+            let name = item.item.name as NSString
+            let ext = name.pathExtension
+            let length = (item.item.isContainer || ext.isEmpty) ? name.length : name.length - ext.count - 1
+            editor.selectedRange = NSRange(location: 0, length: max(0, length))
+        }
+    }
+
+    // MARK: Pasteboard
+
+    static func pasteboardURLs() -> [URL] {
+        let pb = NSPasteboard.general
+        return (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+    }
+
+    func copySelectionToPasteboard() {
+        let urls = selectedURLs
+        guard !urls.isEmpty else { return }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.writeObjects(urls as [NSURL])
+    }
+
+    func pasteFromPasteboard(move: Bool) {
+        guard let dest = tab?.url else { return }
+        let urls = Self.pasteboardURLs()
+        guard !urls.isEmpty else { return }
+        app.operations.transfer(urls, to: dest, move: move)
+    }
+
+    // MARK: Quick Look
+
+    func toggleQuickLook() {
+        guard let panel = QLPreviewPanel.shared() else { return }
+        if QLPreviewPanel.sharedPreviewPanelExists(), panel.isVisible {
+            panel.orderOut(nil)
+        } else {
+            panel.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    // MARK: Context menu
+
+    func contextMenu() -> NSMenu {
+        let menu = NSMenu()
+        let rows = selectedRows
+        let add = { (title: String, action: Selector, symbol: String?) -> NSMenuItem in
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            if let symbol { item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
+            menu.addItem(item)
+            return item
+        }
+        if rows.isEmpty {
+            _ = add("New Folder", #selector(menuNewFolder), "folder.badge.plus")
+            if !Self.pasteboardURLs().isEmpty {
+                _ = add("Paste", #selector(menuPaste), "doc.on.clipboard")
+            }
+            menu.addItem(.separator())
+            _ = add("Get Info", #selector(menuGetInfo), "info.circle")
+            _ = add("Show in Finder", #selector(menuShowInFinder), "macwindow")
+            return menu
+        }
+        _ = add("Open", #selector(menuOpen), nil)
+        if rows.count == 1, rows[0].item.isContainer {
+            _ = add("Open in New Tab", #selector(menuOpenInNewTab), nil)
+        }
+        if rows.count == 1, !rows[0].item.isContainer {
+            let openWith = NSMenuItem(title: "Open With", action: nil, keyEquivalent: "")
+            openWith.submenu = openWithMenu(for: rows[0].item.url)
+            menu.addItem(openWith)
+        }
+        menu.addItem(.separator())
+        _ = add("Move to Trash", #selector(menuTrash), "trash")
+        menu.addItem(.separator())
+        _ = add("Get Info", #selector(menuGetInfo), "info.circle")
+        if rows.count == 1 { _ = add("Rename", #selector(menuRename), "pencil") }
+        _ = add(rows.count == 1 ? "Compress “\(rows[0].item.name)”" : "Compress \(rows.count) Items", #selector(menuCompress), "archivebox")
+        _ = add("Duplicate", #selector(menuDuplicate), "plus.square.on.square")
+        _ = add("Quick Look", #selector(menuQuickLook), "eye")
+        menu.addItem(.separator())
+        _ = add("Copy", #selector(menuCopy), "doc.on.doc")
+        _ = add("Copy Path", #selector(menuCopyPath), "link")
+        if !Self.pasteboardURLs().isEmpty { _ = add("Paste", #selector(menuPaste), "doc.on.clipboard") }
+        let statuses = rows.compactMap { tab?.tree.cloudStatus[$0.item.id] }
+        if !statuses.isEmpty {
+            menu.addItem(.separator())
+            if statuses.contains(.notDownloaded) { _ = add("Download Now", #selector(menuDownload), "icloud.and.arrow.down") }
+            if statuses.contains(.current) { _ = add("Remove Download", #selector(menuEvict), "icloud.slash") }
+        }
+        menu.addItem(.separator())
+        if rows.count == 1, rows[0].item.isContainer {
+            _ = add("Add to Sidebar", #selector(menuAddToSidebar), "sidebar.left")
+        }
+        _ = add("Show in Finder", #selector(menuShowInFinder), "macwindow")
+        return menu
+    }
+
+    private func openWithMenu(for url: URL) -> NSMenu {
+        let menu = NSMenu()
+        let apps = NSWorkspace.shared.urlsForApplications(toOpen: url)
+        let def = NSWorkspace.shared.urlForApplication(toOpen: url)
+        for appURL in apps.prefix(20) {
+            let name = FileManager.default.displayName(atPath: appURL.path)
+            let item = NSMenuItem(title: appURL == def ? "\(name) (default)" : name, action: #selector(menuOpenWith(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = appURL
+            let icon = NSWorkspace.shared.icon(forFile: appURL.path)
+            icon.size = NSSize(width: 16, height: 16)
+            item.image = icon
+            menu.addItem(item)
+            if appURL == def, apps.count > 1 { menu.addItem(.separator()) }
+        }
+        return menu
+    }
+
+    @objc private func menuOpen() { openSelection(inNewTab: false) }
+    @objc private func menuOpenInNewTab() { openSelection(inNewTab: true) }
+    @objc private func menuTrash() { app.operations.trash(selectedURLs) }
+    @objc private func menuGetInfo() { app.showInspector() }
+    @objc private func menuRename() { beginRename() }
+    @objc private func menuCompress() { app.operations.compress(selectedURLs) }
+    @objc private func menuDuplicate() { app.operations.duplicate(selectedURLs) }
+    @objc private func menuQuickLook() { toggleQuickLook() }
+    @objc private func menuCopy() { copySelectionToPasteboard() }
+    @objc private func menuPaste() { pasteFromPasteboard(move: false) }
+    @objc private func menuNewFolder() { if let url = tab?.url { app.operations.newFolder(in: url) } }
+    @objc private func menuCopyPath() { app.copyPaths(selectedURLs) }
+    @objc private func menuDownload() { app.download(selectedURLs) }
+    @objc private func menuEvict() { app.evict(selectedURLs) }
+    @objc private func menuAddToSidebar() { selectedURLs.forEach { app.favorites.add($0) } }
+
+    @objc private func menuShowInFinder() {
+        let urls = selectedURLs
+        if urls.isEmpty, let url = tab?.url {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } else {
+            NSWorkspace.shared.activateFileViewerSelecting(urls)
+        }
+    }
+
+    @objc private func menuOpenWith(_ sender: NSMenuItem) {
+        guard let appURL = sender.representedObject as? URL else { return }
+        NSWorkspace.shared.open(selectedURLs, withApplicationAt: appURL, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    // MARK: Restoration after reloads
+
+    private func restoreAfterFullReload(_ node: DirectoryNode?) {
+        guard let node, let tab else { return }
+        // Re-expand rows that were expanded (session restore or kept across reloads).
+        for row in node.rows where row.item.isContainer {
+            let path = row.item.url.path
+            if tab.tree.expandedPaths.contains(path) || tab.pendingExpanded.contains(path) {
+                tab.pendingExpanded.remove(path)
+                if !outline.isItemExpanded(row) { outline.expandItem(row) }
+            }
+        }
+    }
+
+    private func applyPendingSelection() {
+        guard let tab, !tab.pendingSelection.isEmpty else { return }
+        let wanted = tab.pendingSelection
+        let before = outline.selectedRowIndexes
+        select(urls: wanted)
+        if outline.selectedRowIndexes != before || !selectedRows.isEmpty {
+            tab.pendingSelection = []
+        }
+        if let url = pendingRename, selectedURLs.contains(where: { $0.path == url.path }) {
+            pendingRename = nil
+            beginRename()
+        }
+    }
+
+    private func restoreScrollIfNeeded() {
+        guard !didRestoreScroll, let tab, let path = tab.pendingTopVisible else { return }
+        for i in 0..<outline.numberOfRows {
+            if let row = outline.item(atRow: i) as? RowItem, row.item.url.path == path {
+                outline.scroll(NSPoint(x: 0, y: outline.rect(ofRow: i).minY - (outline.headerView?.frame.height ?? 0)))
+                didRestoreScroll = true
+                tab.pendingTopVisible = nil
+                return
+            }
+        }
+    }
+
+    func resetForNavigation() {
+        didRestoreScroll = true
+        outline.scroll(.zero)
+    }
+}
+
+// MARK: - FileTreeDelegate
+
+extension FileListViewController: FileTreeDelegate {
+    func tree(_ tree: FileTree, didChange node: DirectoryNode, change: DirectoryNode.Change) {
+        let isRoot = node === tree.root
+        let parent: RowItem? = isRoot ? nil : node.parentRow
+        if !isRoot {
+            guard let parent, parent.child === node, outline.row(forItem: parent) >= 0 else { return }
+        }
+        let selected = Set(selectedURLs.map(\.path))
+        isRestoringSelection = true
+        if change.full {
+            if isRoot {
+                outline.reloadData()
+            } else {
+                outline.reloadItem(parent, reloadChildren: true)
+            }
+            restoreAfterFullReload(node)
+            if !selected.isEmpty { select(urls: selected.map { URL(fileURLWithPath: $0) }) }
+        } else {
+            outline.beginUpdates()
+            if !change.removed.isEmpty { outline.removeItems(at: change.removed, inParent: parent, withAnimation: []) }
+            if !change.inserted.isEmpty { outline.insertItems(at: change.inserted, inParent: parent, withAnimation: []) }
+            outline.endUpdates()
+            for row in change.updated where outline.row(forItem: row) >= 0 {
+                outline.reloadItem(row, reloadChildren: false)
+            }
+        }
+        isRestoringSelection = false
+        if isRoot {
+            applyPendingSelection()
+            restoreScrollIfNeeded()
+        }
+        syncSelectionToTab()
+    }
+
+    func tree(_ tree: FileTree, didUpdate rows: [RowItem]) {
+        for row in rows {
+            let i = outline.row(forItem: row)
+            if i >= 0 {
+                outline.reloadData(forRowIndexes: IndexSet(integer: i), columnIndexes: IndexSet(integersIn: 0..<outline.numberOfColumns))
+            }
+        }
+    }
+}
+
+// MARK: - Data source & delegate
+
+extension FileListViewController: NSOutlineViewDataSource, NSOutlineViewDelegate {
+    func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
+        guard let tab else { return 0 }
+        if let row = item as? RowItem { return row.child?.rows.count ?? 0 }
+        return tab.tree.root.rows.count
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
+        if let row = item as? RowItem, let child = row.child { return child.rows[index] }
+        return tab!.tree.root.rows[index]
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
+        (item as? RowItem)?.item.isContainer ?? false
+    }
+
+    func outlineViewItemWillExpand(_ notification: Notification) {
+        guard let row = notification.userInfo?["NSObject"] as? RowItem else { return }
+        tab?.tree.expand(row)
+    }
+
+    func outlineViewItemDidExpand(_ notification: Notification) {
+        app.updateWatchedPaths()
+        app.scheduleSave()
+    }
+
+    func outlineViewItemDidCollapse(_ notification: Notification) {
+        guard let row = notification.userInfo?["NSObject"] as? RowItem else { return }
+        tab?.tree.collapse(row)
+        app.updateWatchedPaths()
+        app.scheduleSave()
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+        guard let tableColumn, let row = item as? RowItem, let col = Column(rawValue: tableColumn.identifier.rawValue),
+              let tab else { return nil }
+        let file = row.item
+        if col == .name {
+            let id = NSUserInterfaceItemIdentifier("name")
+            let cell = outlineView.makeView(withIdentifier: id, owner: self) as? NameCellView ?? {
+                let c = NameCellView(frame: .zero)
+                c.identifier = id
+                return c
+            }()
+            cell.configure(file, showExtension: app.prefs.showExtensions, cloud: tab.tree.cloudStatus[file.id])
+            if renamingURL != file.url { cell.name.isEditable = false }
+            return cell
+        }
+        let id = NSUserInterfaceItemIdentifier("text")
+        let cell = outlineView.makeView(withIdentifier: id, owner: self) as? TextCellView ?? {
+            let c = TextCellView(frame: .zero)
+            c.identifier = id
+            return c
+        }()
+        switch col {
+        case .modified: cell.configure(Format.date(file.modified), alignment: .left, hidden: file.isHidden)
+        case .created: cell.configure(Format.date(file.created), alignment: .left, hidden: file.isHidden)
+        case .added: cell.configure(Format.date(file.added), alignment: .left, hidden: file.isHidden)
+        case .kind: cell.configure(KindResolver.kind(for: file), alignment: .left, hidden: file.isHidden)
+        case .size:
+            if file.isDirectory {
+                if let size = tab.tree.folderSizes[file.id] {
+                    cell.configure(Format.size(size), alignment: .right, hidden: file.isHidden)
+                } else if tab.tree.sizing.contains(file.id) {
+                    cell.configure("Calculating…", alignment: .right, italic: true, hidden: file.isHidden)
+                } else {
+                    cell.configure("--", alignment: .right, hidden: file.isHidden)
+                }
+            } else {
+                cell.configure(Format.size(file.size), alignment: .right, hidden: file.isHidden)
+            }
+        case .name: break
+        }
+        return cell
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, typeSelectStringFor tableColumn: NSTableColumn?, item: Any) -> String? {
+        guard tableColumn?.identifier.rawValue == Column.name.rawValue else { return nil }
+        return (item as? RowItem)?.item.name
+    }
+
+    func outlineViewSelectionDidChange(_ notification: Notification) {
+        guard !isRestoringSelection else { return }
+        syncSelectionToTab()
+        if QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible {
+            panel.reloadData()
+        }
+    }
+
+    private func syncSelectionToTab() {
+        let items = selectedRows.map(\.item)
+        if tab?.selection != items { tab?.selection = items }
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
+        guard !isApplyingSort, let d = outlineView.sortDescriptors.first, let key = d.key.flatMap(SortKey.init) else { return }
+        app.setSort(key: key, ascending: d.ascending)
+    }
+
+    func outlineViewColumnDidResize(_ notification: Notification) {
+        guard let col = notification.userInfo?["NSTableColumn"] as? NSTableColumn else { return }
+        var widths = UserDefaults.standard.dictionary(forKey: "columnWidths") as? [String: Double] ?? [:]
+        widths[col.identifier.rawValue] = Double(col.width)
+        UserDefaults.standard.set(widths, forKey: "columnWidths")
+    }
+
+    // MARK: Drag source
+
+    func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> (any NSPasteboardWriting)? {
+        (item as? RowItem)?.item.url as NSURL?
+    }
+
+    // MARK: Drop destination
+
+    func outlineView(_ outlineView: NSOutlineView, validateDrop info: any NSDraggingInfo, proposedItem item: Any?,
+                     proposedChildIndex index: Int) -> NSDragOperation {
+        var target = item as? RowItem
+        if let t = target, !t.item.isContainer {
+            target = t.parentNode?.parentRow
+        }
+        outlineView.setDropItem(target, dropChildIndex: NSOutlineViewDropOnItemIndex)
+        guard let destination = target?.item.url ?? tab?.url else { return [] }
+        let sources = urls(from: info)
+        guard !sources.isEmpty else { return [] }
+        // Don't drop a folder into itself, or items into the folder they're already in.
+        if sources.contains(where: { destination.path == $0.path || destination.path.hasPrefix($0.path + "/") }) { return [] }
+        if sources.allSatisfy({ $0.deletingLastPathComponent().standardizedFileURL == destination.standardizedFileURL }) {
+            return []
+        }
+        return dropOperation(sources: sources, destination: destination, info: info)
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, acceptDrop info: any NSDraggingInfo, item: Any?, childIndex index: Int) -> Bool {
+        guard let destination = (item as? RowItem)?.item.url ?? tab?.url else { return false }
+        let sources = urls(from: info)
+        guard !sources.isEmpty else { return false }
+        let op = dropOperation(sources: sources, destination: destination, info: info)
+        app.operations.transfer(sources, to: destination, move: op == .move)
+        return true
+    }
+
+    private func urls(from info: any NSDraggingInfo) -> [URL] {
+        (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+    }
+
+    /// Finder semantics: ⌥ copies, ⌘ moves, otherwise move on the same volume and copy across volumes.
+    func dropOperation(sources: [URL], destination: URL, info: any NSDraggingInfo) -> NSDragOperation {
+        let flags = NSEvent.modifierFlags
+        if flags.contains(.option) { return .copy }
+        if flags.contains(.command) { return .move }
+        let mask = info.draggingSourceOperationMask
+        let sameVolume = OperationCenter.laneKey(sources[0]) == OperationCenter.laneKey(destination)
+        if sameVolume, mask.contains(.move) || mask.contains(.generic) { return .move }
+        return mask.contains(.copy) ? .copy : .move
+    }
+}
+
+// MARK: - Rename editing
+
+extension FileListViewController: NSTextFieldDelegate {
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+            renameCancelled = true
+            view.window?.makeFirstResponder(outline)
+            return true
+        }
+        return false
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) {
+        guard let field = obj.object as? NSTextField, let url = renamingURL else { return }
+        renamingURL = nil
+        field.isEditable = false
+        field.delegate = nil
+        let newName = field.stringValue
+        if renameCancelled || newName == url.lastPathComponent || newName.isEmpty {
+            reloadVisibleCells()
+        } else if let newURL = app.operations.rename(url, to: newName) {
+            tab?.pendingSelection = [newURL]
+        } else {
+            reloadVisibleCells()
+        }
+        renameCancelled = false
+        view.window?.makeFirstResponder(outline)
+    }
+}
+
+// MARK: - Header menu state
+
+extension FileListViewController: NSMenuDelegate {
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        for item in menu.items {
+            if let raw = item.representedObject as? String, let col = Column(rawValue: raw) {
+                item.state = app.prefs.visibleColumns.contains(col) ? .on : .off
+            } else if item.action == #selector(toggleFoldersFirst(_:)) {
+                item.state = app.prefs.sortOrder.foldersFirst ? .on : .off
+            }
+        }
+    }
+}
+
+// MARK: - Quick Look panel
+
+extension FileListViewController: QLPreviewPanelDataSource, QLPreviewPanelDelegate {
+    func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { selectedURLs.count }
+
+    func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
+        let urls = selectedURLs
+        guard index < urls.count else { return nil }
+        return urls[index] as NSURL
+    }
+
+    func previewPanel(_ panel: QLPreviewPanel!, handle event: NSEvent!) -> Bool {
+        if event.type == .keyDown {
+            outline.keyDown(with: event)
+            return true
+        }
+        return false
+    }
+}

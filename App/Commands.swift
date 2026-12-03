@@ -1,0 +1,147 @@
+import LinceCore
+import SwiftUI
+
+/// Menus with Finder's keyboard shortcuts. Item commands are disabled unless the file list has focus,
+/// so text fields keep shortcuts like ⌘⌫ and ⌘↑.
+struct LinceCommands: Commands {
+    let app: AppModel
+
+    private var listFocused: Bool { app.listHasFocus }
+    private var hasSelection: Bool { app.listHasFocus && app.hasSelection }
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Tab") { app.newTabFromCurrent() }
+                .keyboardShortcut("t")
+            Button("New Folder") { app.newFolder() }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+            Divider()
+            Button("Open") { app.openSelection() }
+                .keyboardShortcut("o")
+                .disabled(!hasSelection)
+            Button("Open in New Tab") { app.openSelection(inNewTab: true) }
+                .disabled(!hasSelection)
+            Divider()
+            Button("Close Tab") { app.closeActiveTab() }
+                .keyboardShortcut("w")
+            Button("Reopen Closed Tab") { app.reopenClosedTab() }
+                .keyboardShortcut("t", modifiers: [.command, .shift])
+                .disabled(!app.canReopenTab)
+            Divider()
+            Button("Get Info") { app.showInspector() }
+                .keyboardShortcut("i")
+            Button("Rename") { app.renameSelection() }
+                .disabled(!hasSelection || app.selectedURLs.count != 1)
+            Button("Compress") { app.compressSelection() }
+                .disabled(!hasSelection)
+            Button("Duplicate") { app.duplicateSelection() }
+                .keyboardShortcut("d")
+                .disabled(!hasSelection)
+            Button("Quick Look") { app.quickLook() }
+                .keyboardShortcut("y")
+                .disabled(!hasSelection)
+            Divider()
+            Button("Copy Path") { app.copyPaths(app.selectedURLs) }
+                .keyboardShortcut("c", modifiers: [.command, .option])
+                .disabled(!listFocused)
+            Button("Add to Sidebar") { app.addSelectionToSidebar() }
+                .keyboardShortcut("t", modifiers: [.command, .control])
+            Divider()
+            Button("Move to Trash") { app.trashSelection() }
+                .keyboardShortcut(.delete)
+                .disabled(!hasSelection)
+            Button("Delete Immediately…") { app.deleteSelectionImmediately() }
+                .keyboardShortcut(.delete, modifiers: [.command, .option])
+                .disabled(!hasSelection)
+        }
+
+        CommandGroup(after: .pasteboard) {
+            Button("Move Item Here") { app.moveItemHere() }
+                .keyboardShortcut("v", modifiers: [.command, .option])
+                .disabled(!listFocused)
+        }
+
+        CommandGroup(replacing: .textEditing) {
+            Button("Find") { app.focusSearch() }
+                .keyboardShortcut("f")
+        }
+
+        CommandGroup(before: .sidebar) {
+            Toggle("Show Hidden Files", isOn: Binding(get: { app.prefs.showHidden }, set: { _ in app.toggleHidden() }))
+                .keyboardShortcut(".", modifiers: [.command, .shift])
+            Toggle("Show File Extensions", isOn: Binding(get: { app.prefs.showExtensions }, set: { _ in app.toggleExtensions() }))
+            Toggle("Keep Folders on Top", isOn: Binding(get: { app.prefs.sortOrder.foldersFirst }, set: { _ in app.toggleFoldersFirst() }))
+            Toggle("Calculate Folder Sizes", isOn: Binding(get: { app.prefs.calculateFolderSizes },
+                                                          set: { app.prefs.calculateFolderSizes = $0; app.tabs.forEach { $0.tree.resortAll() } }))
+            Menu("Sort By") {
+                ForEach(Column.allCases) { col in
+                    Toggle(col.title, isOn: Binding(get: { app.prefs.sortOrder.key == col.sortKey },
+                                                    set: { _ in app.setSort(key: col.sortKey) }))
+                }
+                Divider()
+                Toggle("Ascending", isOn: Binding(get: { app.prefs.sortOrder.ascending },
+                                                  set: { app.setSort(key: app.prefs.sortOrder.key, ascending: $0) }))
+            }
+            Menu("Columns") {
+                ForEach(Column.allCases.filter { $0 != .name }) { col in
+                    Toggle(col.title, isOn: Binding(get: { app.prefs.visibleColumns.contains(col) }, set: { _ in app.toggleColumn(col) }))
+                }
+            }
+            Divider()
+            Toggle("Show Sidebar", isOn: Binding(get: { app.prefs.sidebarVisible }, set: { app.prefs.sidebarVisible = $0 }))
+                .keyboardShortcut("s", modifiers: [.command, .control])
+            Toggle("Show Inspector", isOn: Binding(get: { app.prefs.inspectorVisible }, set: { app.prefs.inspectorVisible = $0 }))
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+            Divider()
+        }
+
+        CommandMenu("Go") {
+            Button("Back") { app.activeTab?.goBack() }
+                .keyboardShortcut("[")
+                .disabled(!(app.activeTab?.canGoBack ?? false))
+            Button("Forward") { app.activeTab?.goForward() }
+                .keyboardShortcut("]")
+                .disabled(!(app.activeTab?.canGoForward ?? false))
+            Button("Enclosing Folder") { app.activeTab?.goUp() }
+                .keyboardShortcut(.upArrow)
+                .disabled(!listFocused)
+            Divider()
+            Button("Computer") { app.go(to: URL(fileURLWithPath: "/Volumes")) }
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+            Button("Home") { app.goHome() }
+                .keyboardShortcut("h", modifiers: [.command, .shift])
+            Button("Desktop") { app.goToUserFolder("Desktop") }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
+            Button("Documents") { app.goToUserFolder("Documents") }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+            Button("Downloads") { app.goToUserFolder("Downloads") }
+                .keyboardShortcut("l", modifiers: [.command, .option])
+            Button("Applications") { app.go(to: URL(fileURLWithPath: "/Applications")) }
+                .keyboardShortcut("a", modifiers: [.command, .shift])
+            Button("iCloud Drive") { app.go(to: AppModel.iCloudDriveURL) }
+                .keyboardShortcut("i", modifiers: [.command, .shift])
+            Menu("Recent Folders") {
+                ForEach(app.recentFolders, id: \.self) { url in
+                    Button(TabModel.displayName(url)) { app.go(to: url) }
+                }
+            }
+            Divider()
+            Button("Go to Folder…") { app.editLocation() }
+                .keyboardShortcut("g", modifiers: [.command, .shift])
+            Button("Edit Location") { app.editLocation() }
+                .keyboardShortcut("l")
+        }
+
+        CommandGroup(before: .windowList) {
+            Button("Show Next Tab") { app.selectTab(offset: 1) }
+                .keyboardShortcut(.tab, modifiers: .control)
+            Button("Show Previous Tab") { app.selectTab(offset: -1) }
+                .keyboardShortcut(.tab, modifiers: [.control, .shift])
+            Button("Next Tab") { app.selectTab(offset: 1) }
+                .keyboardShortcut("]", modifiers: [.command, .shift])
+            Button("Previous Tab") { app.selectTab(offset: -1) }
+                .keyboardShortcut("[", modifiers: [.command, .shift])
+            Divider()
+        }
+    }
+}

@@ -1,0 +1,98 @@
+import AppKit
+import SwiftUI
+
+@main
+struct LinceApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    private let app = AppModel.shared
+
+    var body: some Scene {
+        Window("Lince", id: "main") {
+            MainWindowView()
+                .environment(app)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1180, height: 760)
+        .commands { LinceCommands(app: app) }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSWindow.allowsAutomaticWindowTabbing = false
+        #if DEBUG
+        DebugSnapshot.scheduleIfRequested()
+        #endif
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        AppModel.shared.saveSession()
+    }
+}
+
+#if DEBUG
+/// Development aid: `LINCE_SNAPSHOT=/path/out.png` renders the main window to a PNG after launch
+/// (and `LINCE_SNAPSHOT_QUIT=1` quits afterwards). `LINCE_OPEN=/path` opens that folder first.
+enum DebugSnapshot {
+    static func scheduleIfRequested() {
+        let env = ProcessInfo.processInfo.environment
+        if let open = env["LINCE_OPEN"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                AppModel.shared.go(to: URL(fileURLWithPath: open))
+            }
+        }
+        guard let path = env["LINCE_SNAPSHOT"] else { return }
+        let delay = Double(env["LINCE_SNAPSHOT_DELAY"] ?? "3") ?? 3
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            if let script = env["LINCE_SCRIPT"] { run(script) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                capture(to: path)
+                if env["LINCE_SNAPSHOT_QUIT"] != nil { NSApp.terminate(nil) }
+            }
+        }
+    }
+
+    /// Tiny scripted interactions for screenshots: comma-separated commands.
+    static func run(_ script: String) {
+        let app = AppModel.shared
+        for cmd in script.split(separator: ",").map({ $0.trimmingCharacters(in: .whitespaces) }) {
+            let parts = cmd.split(separator: "=", maxSplits: 1).map(String.init)
+            switch parts[0] {
+            case "selectFirst": app.activeList?.outline.selectRowIndexes([0], byExtendingSelection: false)
+            case "select": if parts.count > 1, let i = Int(parts[1]) { app.activeList?.outline.selectRowIndexes([i], byExtendingSelection: false) }
+            case "expand": if parts.count > 1, let i = Int(parts[1]), let item = app.activeList?.outline.item(atRow: i) { app.activeList?.outline.expandItem(item) }
+            case "hidden": app.toggleHidden()
+            case "filter": if parts.count > 1 { app.activeTab?.searchText = parts[1] }
+            case "spotlight": if parts.count > 1 { app.activeTab?.searchText = parts[1]; app.activeTab?.searchScope = .subfolders }
+            case "newTab": if parts.count > 1 { app.newTab(at: URL(fileURLWithPath: parts[1]), select: false) }
+            case "editLocation": app.editLocation()
+            case "transfer":
+                if parts.count > 1 {
+                    let p = parts[1].split(separator: "|").map { URL(fileURLWithPath: String($0)) }
+                    if p.count == 2 { app.operations.transfer([p[0]], to: p[1], move: false) }
+                }
+            default: break
+            }
+        }
+    }
+
+    static func capture(to path: String) {
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
+              let view = window.contentView?.superview ?? window.contentView else { return }
+        let bounds = view.bounds
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: bounds) else { return }
+        view.cacheDisplay(in: bounds, to: rep)
+        if let data = rep.representation(using: .png, properties: [:]) {
+            try? data.write(to: URL(fileURLWithPath: path))
+        }
+        if let sheet = window.attachedSheet, let sv = sheet.contentView,
+           let srep = sv.bitmapImageRepForCachingDisplay(in: sv.bounds) {
+            sv.cacheDisplay(in: sv.bounds, to: srep)
+            try? srep.representation(using: .png, properties: [:])?
+                .write(to: URL(fileURLWithPath: path.replacingOccurrences(of: ".png", with: "-sheet.png")))
+        }
+    }
+}
+#endif

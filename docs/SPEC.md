@@ -1,0 +1,144 @@
+# Lince — Product Specification (v1)
+
+> *Lince* (Spanish: lynx) — a fast, sharp-eyed file manager for macOS.
+
+## 1. Vision
+
+Lince is a **"Better Finder"**: it looks and behaves like Finder, so there is nothing new to learn, and it fixes Finder's long-standing pain points: slow listing, awkward navigation, poor sorting, opaque file operations, and weak search.
+
+It runs **alongside** Finder as a standalone app. It does not try to replace the Desktop or intercept system "Reveal in Finder" actions.
+
+### Non-goals (v1)
+- Dual-pane / commander-style UI.
+- Becoming the system default folder handler.
+- Mac App Store distribution.
+- Developer integration (see §9 Future).
+- Icon, column and gallery view modes.
+
+## 2. Platform & distribution
+
+| Item | Decision |
+|---|---|
+| Minimum OS | macOS 26 Tahoe (Liquid Glass) |
+| Distribution | Personal / Developer ID, notarized |
+| Sandbox | **No.** The app needs full file system access |
+| Permissions | The user grants Full Disk Access, with in-app guidance on first launch |
+
+## 3. Window & tabs
+
+- **A single main window** with a **custom tab strip** (not native NSWindow tabbing).
+- Tabs: new (⌘T), close (⌘W), reopen closed (⇧⌘T), next/previous (⌃Tab / ⌃⇧Tab, ⇧⌘] / ⇧⌘[), reorder by dragging, open a folder in a new tab (⌘-double-click or ⌘-click in the sidebar).
+- Each tab has its own **back/forward history** (⌘[ / ⌘]).
+- **Session restore:** on relaunch, Lince restores every tab with its path, history, selection, scroll position and expanded outline rows. If a path no longer exists, the tab falls back to the nearest existing ancestor.
+- Layout: sidebar | file list | inspector. The sidebar and inspector can each be collapsed. Panel widths persist.
+
+## 4. Navigation
+
+- **Editable location bar.** ⌘L (and ⇧⌘G) focuses it. It accepts absolute paths, `~`, and paths relative to the current folder, with **Tab completion** and a dropdown of suggestions. Return navigates. If the path is a file, Lince navigates to its parent and selects the file.
+- **Clickable breadcrumb** when the bar isn't being edited. Each segment can be clicked, and ⌘-click opens it in a new tab. Segments are drop targets for drag and drop.
+- Go to the enclosing folder (⌘↑) and open the selection (⌘↓ / Return per Finder semantics, see §8).
+- Go menu: Home, Desktop, Documents, Downloads, Applications, iCloud Drive, Computer, plus Recent Folders.
+
+## 5. File list (List view with outline)
+
+The only view mode in v1.
+
+- Expandable disclosure rows (→ / ← expand and collapse; ⌥ expands recursively).
+- Columns: Name, Date Modified, Date Created, Date Added, Size, Kind, Tags (read-only display), iCloud status. Columns can be shown/hidden, reordered and resized.
+- **Sorting:** click a column header. **Folders are listed first** (optional, on by default). Name sorting is "natural" (`file2` before `file10`), using Finder-compatible localized comparison.
+- **Hidden files:** toggle with ⇧⌘. (the same shortcut as Finder).
+- **File extensions:** a global show/hide setting.
+- **Folder sizes:** calculated in the background, shown progressively with a spinner until done, and cached. Calculation is cancelled when the user navigates away.
+- **View settings are global only.** Sort order, columns and the hidden-files toggle apply to every folder. No per-folder settings, and **no `.DS_Store` files are ever written**.
+- **Type-to-select:** typing a name selects the first matching item (Finder behavior).
+- Live updates: external changes (files created, renamed or deleted) appear within about 300 ms without losing the selection or scroll position.
+- Drag and drop: within Lince, to and from Finder and other apps, and onto sidebar items and breadcrumb segments. ⌥ forces copy and ⌘ forces move (Finder semantics).
+- Context menu: Open, Open With ▸, Get Info / Inspector, Rename, Duplicate, Compress, Copy, Paste, Move to Trash, Copy Path, Show in Finder, Quick Look, Tags ▸ (apply), Services ▸.
+
+## 6. Locations
+
+| Location | v1 support |
+|---|---|
+| Local disks (APFS/HFS+) | Full |
+| External/USB volumes | Listed in the sidebar with Eject. Normal browsing |
+| **iCloud Drive / File Provider** (Dropbox, Google Drive, OneDrive…) | **Full:** status badges (in cloud / downloading / downloaded / uploading / error), Download Now, Remove Download (evict). Listing never triggers a download |
+| **Mounted network shares** (SMB/NFS) | Browsing never blocks the UI: listing is asynchronous, can be cancelled, and has a timeout. No "Connect to Server" UI in v1 |
+| Archives as folders | Not in v1 |
+
+## 7. Sidebar
+
+- **Favorites.** Lince keeps its own list. Defaults: Home, Desktop, Documents, Downloads, Applications, iCloud Drive. Add a folder by dragging it in or with ⌃⌘T. Reorder and remove items. Favorites are drop targets.
+- **Devices & Volumes.** Mounted disks and shares, each with an eject button and a free-space indicator. The list updates live when volumes are mounted or unmounted.
+- No tags section and no Recents section in v1.
+
+## 8. Keyboard
+
+**Finder's shortcuts exactly**, including:
+
+| Action | Shortcut |
+|---|---|
+| Open selection | ⌘↓ / ⌘O |
+| Enclosing folder | ⌘↑ |
+| Rename | Return |
+| Move to Trash | ⌘⌫ |
+| Delete immediately | ⌥⌘⌫ (with confirmation) |
+| Duplicate | ⌘D |
+| New folder | ⇧⌘N |
+| Quick Look | Space |
+| Get Info / toggle inspector | ⌘I / ⇧⌘I* |
+| Go to folder | ⇧⌘G (also ⌘L) |
+| Copy / Paste / Move here | ⌘C / ⌘V / ⌥⌘V |
+| Show hidden files | ⇧⌘. |
+| Back / Forward | ⌘[ / ⌘] |
+| Home / Desktop / Downloads / Applications | ⇧⌘H / ⇧⌘D / ⌥⌘L / ⇧⌘A |
+| Find | ⌘F |
+
+\*Finder uses ⇧⌘P for the preview pane. Lince maps that to the inspector toggle too.
+
+Plus **type-to-select**. **Custom user-defined shortcuts** come later, but the command layer is designed for them now (see DESIGN.md §8).
+
+## 9. File operations
+
+- **A visible operations queue:** a toolbar indicator plus a popover listing the active and queued copy, move, trash and duplicate jobs, with progress, speed and ETA, and pause, resume and cancel for each job.
+- Operations run concurrently across different volumes and serially on the same volume (configurable later).
+- **Name conflicts:** a Finder-like dialog with **Replace / Skip / Keep Both / Merge** (Merge is for folders) and an **"Apply to all"** checkbox. A conflict pauses only the job that hit it.
+- **Multi-level undo** (⌘Z / ⇧⌘Z) for rename, move, copy, new folder, duplicate and trash. Undoing a trash puts the item back. Permanent delete can't be undone (the confirmation dialog says so).
+- Trash goes through the system, so Finder's **Put Back** keeps working.
+- Errors (permissions, disk full, file in use) are reported per item, with Retry / Skip. One error never aborts the whole job silently.
+- APFS clone copies are used whenever the source and destination volumes allow it.
+
+## 10. Search
+
+- **Filter as you type** (⌘F with the scope set to "This folder"): instantly filters the visible list by name, using a fuzzy or substring match.
+- **Spotlight search** (scope "This folder and subfolders" or "This Mac"): results stream into a results list that has the same columns plus a "Where" column. You can sort the results, open them, reveal them and drag them.
+- Esc clears the search and returns to the folder.
+
+## 11. Preview / Inspector pane
+
+- **Embedded Quick Look** preview of the selection, so anything Quick Look can show, Lince can show.
+- **Metadata panel:** name, kind, size (with folder sizes calculated), created/modified/added/last opened dates, location (path, click to copy), dimensions/duration, EXIF (camera, lens, exposure, GPS), Where From, tags, permissions/owner, and iCloud status.
+- Multiple selection: a summary of the item count and total size.
+- Space opens a full Quick Look panel (QLPreviewPanel), same as Finder.
+
+## 12. Performance targets
+
+| Scenario | Target |
+|---|---|
+| Open a folder with 1,000 items | First rows < 50 ms, complete < 150 ms |
+| Open a folder with 100,000 items | First rows < 100 ms, complete < 2 s, UI stays responsive throughout |
+| Slow or unreachable network share | UI never blocks. "Loading…" appears after 200 ms and the load can be cancelled |
+| Scrolling | 120 fps on ProMotion displays, with no hitches from thumbnail or icon loading |
+| External change shown in the list | < 300 ms |
+| Cold launch to an interactive window | < 500 ms |
+
+## 13. Future (post-v1)
+
+- **Dev integration:** Open in Terminal or an editor, Copy Path variants, git status badges and an integrated terminal pane.
+- Icon/grid, column and gallery view modes.
+- Archives browsed as folders.
+- Connect to Server (SMB/NFS/SFTP).
+- Batch rename (regex/pattern with a live preview).
+- Tags in the sidebar, Recents and smart folders.
+- Per-folder view settings.
+- User-defined keyboard shortcuts and a command palette.
+- Default folder handler and a global hotkey.

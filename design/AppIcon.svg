@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Lince app icon, proposal A "Folder Lynx". 824px tile on the 1024 macOS grid. -->
+  <defs>
+    <clipPath id="clip"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FBF6EE"/><stop offset="1" stop-color="#EADCC6"/></linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7CC6FB"/><stop offset="1" stop-color="#2F8AE0"/></linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="14"/>
+      <feOffset dy="12" result="b"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".28"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#shadow)">
+    <g clip-path="url(#clip)">
+      <rect x="100" y="100" width="824" height="824" fill="url(#bg)"/>
+      <path d="M262 400 L330 215 L428 400 Z" fill="#2A78C8"/>
+      <path d="M596 400 L694 215 L762 400 Z" fill="#2A78C8"/>
+      <path d="M300 400 L332 290 L392 400 Z" fill="#1B4F86"/>
+      <path d="M632 400 L692 290 L724 400 Z" fill="#1B4F86"/>
+      <path d="M330 222 L322 150" stroke="#1C2230" stroke-width="18" stroke-linecap="round"/>
+      <path d="M694 222 L702 150" stroke="#1C2230" stroke-width="18" stroke-linecap="round"/>
+      <rect x="212" y="380" width="600" height="420" rx="40" fill="#2A78C8"/>
+      <rect x="196" y="452" width="632" height="384" rx="44" fill="url(#front)"/>
+      <path d="M352 610 Q410 560 468 616 Q410 650 352 610 Z" fill="#F6B73C"/>
+      <path d="M672 610 Q614 560 556 616 Q614 650 672 610 Z" fill="#F6B73C"/>
+      <ellipse cx="410" cy="608" rx="9" ry="26" fill="#14181F"/>
+      <ellipse cx="614" cy="608" rx="9" ry="26" fill="#14181F"/>
+      <path d="M494 690 L530 690 L512 712 Z" fill="#1B4F86"/>
+    </g>
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#shine)"/>
+    <rect x="102" y="102" width="820" height="820" rx="183" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="4"/>
+  </g>
+</svg>
