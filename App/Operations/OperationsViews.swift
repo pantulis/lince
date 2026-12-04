@@ -197,13 +197,13 @@ struct FullDiskAccessSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Not Now") {
-                    UserDefaults.standard.set(true, forKey: "fdaPromptDismissed")
+                    app.prefs.remindFullDiskAccess = false
                     app.showFullDiskAccessSheet = false
                 }
                 Spacer()
                 Button("Open System Settings") {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
-                    UserDefaults.standard.set(true, forKey: "fdaPromptDismissed")
+                    app.prefs.remindFullDiskAccess = false
                     app.showFullDiskAccessSheet = false
                 }
                 .keyboardShortcut(.defaultAction)

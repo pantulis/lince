@@ -54,6 +54,21 @@ final class FileOutlineView: NSOutlineView {
         return controller?.contextMenu()
     }
 
+    // MARK: Services
+
+    /// Offers the selected items to macOS Services, so the context menu (and Lince › Services)
+    /// lists the services that accept files, folders or their paths, as in Finder.
+    override func validRequestor(forSendType sendType: NSPasteboard.PasteboardType?,
+                                 returnType: NSPasteboard.PasteboardType?) -> Any? {
+        if returnType == nil, let sendType, Self.serviceSendTypes.contains(sendType), selectedRow >= 0,
+           controller?.parentRowIsSelected != true {
+            return self
+        }
+        return super.validRequestor(forSendType: sendType, returnType: returnType)
+    }
+
+    static let serviceSendTypes: [NSPasteboard.PasteboardType] = [.fileURL, .URL, .string]
+
     // MARK: Responder-chain edit commands
 
     @objc func copy(_ sender: Any?) { controller?.copySelectionToPasteboard() }
@@ -395,7 +410,24 @@ final class FileListViewController: NSViewController {
 
     // MARK: Quick Look
 
+    /// The selection when it's a single Markdown file, which Lince previews itself.
+    private var selectedMarkdownFile: URL? {
+        let urls = selectedURLs
+        guard urls.count == 1, !parentRowIsSelected, MarkdownPreview.isMarkdown(urls[0]),
+              selectedRows.first?.item.isContainer == false else { return nil }
+        return urls[0]
+    }
+
     func toggleQuickLook() {
+        if MarkdownPreview.shared.isVisible {
+            MarkdownPreview.shared.close()
+            return
+        }
+        if let markdown = selectedMarkdownFile {
+            if QLPreviewPanel.sharedPreviewPanelExists(), let ql = QLPreviewPanel.shared(), ql.isVisible { ql.orderOut(nil) }
+            MarkdownPreview.shared.show(markdown)
+            return
+        }
         guard let panel = QLPreviewPanel.shared() else { return }
         if QLPreviewPanel.sharedPreviewPanelExists(), panel.isVisible {
             panel.orderOut(nil)
@@ -525,6 +557,18 @@ final class FileListViewController: NSViewController {
         }
     }
 
+    /// When the selected items were deleted (trashed, deleted, or moved away), select the item
+    /// that took the first one's place, as Finder does, instead of leaving nothing selected.
+    private func selectNextAfterRemoval(of removedPaths: Set<String>, at row: Int) {
+        guard outline.selectedRowIndexes.isEmpty, tab?.pendingSelection.isEmpty != false,
+              removedPaths.allSatisfy({ !FileManager.default.fileExists(atPath: $0) }) else { return }
+        let firstFileRow = showsParentRow ? 1 : 0
+        guard outline.numberOfRows > firstFileRow else { return }
+        let next = min(max(row, firstFileRow), outline.numberOfRows - 1)
+        outline.selectRowIndexes(IndexSet(integer: next), byExtendingSelection: false)
+        outline.scrollRowToVisible(next)
+    }
+
     private func applyPendingSelection() {
         guard let tab, !tab.pendingSelection.isEmpty else { return }
         let wanted = tab.pendingSelection
@@ -567,6 +611,7 @@ extension FileListViewController: FileTreeDelegate {
             guard let parent, parent.child === node, outline.row(forItem: parent) >= 0 else { return }
         }
         let selected = Set(selectedURLs.map(\.path))
+        let anchorRow = outline.selectedRowIndexes.first
         isRestoringSelection = true
         if change.full {
             if isRoot {
@@ -588,6 +633,7 @@ extension FileListViewController: FileTreeDelegate {
             }
         }
         isRestoringSelection = false
+        if let anchorRow, !selected.isEmpty { selectNextAfterRemoval(of: selected, at: anchorRow) }
         if isRoot {
             applyPendingSelection()
             restoreScrollIfNeeded()
@@ -703,8 +749,21 @@ extension FileListViewController: NSOutlineViewDataSource, NSOutlineViewDelegate
     func outlineViewSelectionDidChange(_ notification: Notification) {
         guard !isRestoringSelection else { return }
         syncSelectionToTab()
-        if QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible {
-            panel.reloadData()
+        if MarkdownPreview.shared.isVisible {
+            // Follow the selection like Quick Look; anything that isn't Markdown goes to Quick Look.
+            if let markdown = selectedMarkdownFile {
+                MarkdownPreview.shared.show(markdown)
+            } else {
+                MarkdownPreview.shared.close()
+                if !selectedURLs.isEmpty, !parentRowIsSelected { QLPreviewPanel.shared()?.makeKeyAndOrderFront(nil) }
+            }
+        } else if QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible {
+            if let markdown = selectedMarkdownFile {
+                panel.orderOut(nil)
+                MarkdownPreview.shared.show(markdown)
+            } else {
+                panel.reloadData()
+            }
         }
     }
 
@@ -812,6 +871,23 @@ extension FileListViewController: NSTextFieldDelegate {
         }
         renameCancelled = false
         view.window?.makeFirstResponder(outline)
+    }
+}
+
+// MARK: - Services
+
+extension FileOutlineView: NSServicesMenuRequestor {
+    func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        guard let urls = controller?.selectedURLs, !urls.isEmpty else { return false }
+        pboard.clearContents()
+        // File URLs for services that take files; the paths as text for services that take text.
+        let items: [NSPasteboardItem] = urls.map { url in
+            let item = NSPasteboardItem()
+            item.setString(url.absoluteString, forType: .fileURL)
+            item.setString(url.path, forType: .string)
+            return item
+        }
+        return pboard.writeObjects(items)
     }
 }
 

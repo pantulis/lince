@@ -14,18 +14,37 @@ struct LinceApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1180, height: 760)
         .commands { LinceCommands(app: app) }
+
+        Window("About Lince", id: "about") {
+            AboutView()
+        }
+        .windowResizability(.contentSize)
+        .windowStyle(.hiddenTitleBar)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
+
+        Settings {
+            SettingsView()
+                .environment(app)
+        }
     }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
+        NSApp.registerServicesMenuSendTypes(FileOutlineView.serviceSendTypes, returnTypes: [])
         #if DEBUG
         DebugSnapshot.scheduleIfRequested()
         #endif
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// Folders and files sent by the `lince` command, `open -a Lince`, or dropped on the Dock icon.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        AppModel.shared.open(urls.filter(\.isFileURL))
+    }
 
     func applicationWillTerminate(_ notification: Notification) {
         AppModel.shared.saveSession()
@@ -35,6 +54,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 #if DEBUG
 /// Development aid: `LINCE_SNAPSHOT=/path/out.png` renders the main window to a PNG after launch
 /// (and `LINCE_SNAPSHOT_QUIT=1` quits afterwards). `LINCE_OPEN=/path` opens that folder first.
+extension Notification.Name {
+    static let debugOpenBarFolder = Notification.Name("LinceDebugOpenBarFolder")
+}
+
 enum DebugSnapshot {
     static func scheduleIfRequested() {
         let env = ProcessInfo.processInfo.environment
@@ -68,6 +91,13 @@ enum DebugSnapshot {
             case "spotlight": if parts.count > 1 { app.activeTab?.searchText = parts[1]; app.activeTab?.searchScope = .subfolders }
             case "newTab": if parts.count > 1 { app.newTab(at: URL(fileURLWithPath: parts[1]), select: false) }
             case "editLocation": app.editLocation()
+            case "cliInstaller": app.showCLIInstaller = true
+            case "barFolder", "barSubfolder":
+                // barFolder=N opens the Nth bar entry's panel; barSubfolder=N opens row N of the last panel.
+                if parts.count > 1, let i = Int(parts[1]) {
+                    NotificationCenter.default.post(name: .debugOpenBarFolder, object: nil,
+                                                    userInfo: ["index": i, "sub": parts[0] == "barSubfolder"])
+                }
             case "transfer":
                 if parts.count > 1 {
                     let p = parts[1].split(separator: "|").map { URL(fileURLWithPath: String($0)) }
@@ -92,6 +122,12 @@ enum DebugSnapshot {
             sv.cacheDisplay(in: sv.bounds, to: srep)
             try? srep.representation(using: .png, properties: [:])?
                 .write(to: URL(fileURLWithPath: path.replacingOccurrences(of: ".png", with: "-sheet.png")))
+        }
+        for (i, panel) in NSApp.windows.filter({ $0 is FolderPanel && $0.isVisible }).enumerated() {
+            guard let pv = panel.contentView, let prep = pv.bitmapImageRepForCachingDisplay(in: pv.bounds) else { continue }
+            pv.cacheDisplay(in: pv.bounds, to: prep)
+            try? prep.representation(using: .png, properties: [:])?
+                .write(to: URL(fileURLWithPath: path.replacingOccurrences(of: ".png", with: "-panel\(i).png")))
         }
     }
 }

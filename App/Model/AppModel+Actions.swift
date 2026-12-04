@@ -145,7 +145,7 @@ extension AppModel {
 
     func openAllInTabs(_ folder: BarNode) {
         var after = activeTab
-        for url in BarMenuBuilder.directLocations(folder) {
+        for url in BarNodes.directLocations(folder) {
             after = newTab(at: url, select: false, after: after)
         }
     }
@@ -188,7 +188,7 @@ extension AppModel {
     }
 
     func newTabFromCurrent() {
-        let url = activeTab?.url ?? FileManager.default.homeDirectoryForCurrentUser
+        let url = prefs.newTabLocation == .currentFolder ? (activeTab?.url ?? prefs.startFolder) : prefs.startFolder
         newTab(at: url, after: activeTab)
     }
 

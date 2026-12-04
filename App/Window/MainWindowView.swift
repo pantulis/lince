@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MainWindowView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(spacing: 0) {
@@ -49,7 +50,13 @@ struct MainWindowView: View {
         .sheet(isPresented: Binding(get: { app.showFullDiskAccessSheet }, set: { app.showFullDiskAccessSheet = $0 })) {
             FullDiskAccessSheet()
         }
-        .onAppear { app.start() }
+        .sheet(isPresented: Binding(get: { app.showCLIInstaller }, set: { app.showCLIInstaller = $0 })) {
+            CLIInstallView()
+        }
+        .onAppear {
+            app.openMainWindow = { [openWindow] in openWindow(id: "main") }
+            app.start()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             app.saveSession()
         }

@@ -5,11 +5,19 @@ import SwiftUI
 /// so text fields keep shortcuts like ⌘⌫ and ⌘↑.
 struct LinceCommands: Commands {
     let app: AppModel
+    @Environment(\.openWindow) private var openWindow
 
     private var listFocused: Bool { app.listHasFocus }
     private var hasSelection: Bool { app.listHasFocus && app.hasSelection }
 
     var body: some Commands {
+        CommandGroup(replacing: .appInfo) {
+            Button("About Lince") { openWindow(id: "about") }
+        }
+        CommandGroup(after: .appInfo) {
+            Button("Install Command Line Tool…") { app.showCLIInstaller = true }
+        }
+
         CommandGroup(replacing: .newItem) {
             Button("New Tab") { app.newTabFromCurrent() }
                 .keyboardShortcut("t")

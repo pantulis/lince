@@ -40,16 +40,63 @@ final class AppModel {
     // MARK: Lifecycle
 
     func start() {
-        guard tabs.isEmpty else { return }
+        guard !started else { return }
+        started = true
         watcher = DirectoryWatcher { [weak self] dirs in
             Task { @MainActor in self?.fileSystemChanged(dirs) }
         }
-        restoreSession()
-        if tabs.isEmpty { newTab(at: FileManager.default.homeDirectoryForCurrentUser) }
+        if prefs.restoreTabs { restoreSession() }
+        if !pendingOpens.isEmpty {
+            let urls = pendingOpens
+            pendingOpens = []
+            open(urls)
+        }
+        if tabs.isEmpty {
+            // No saved tabs. If Lince was launched to open folders (`lince`, `open -a`), they
+            // arrive a moment after the window appears; only fall back to Home if nothing came.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                guard let self, self.tabs.isEmpty else { return }
+                self.newTab(at: self.prefs.startFolder)
+            }
+        }
         pollTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.pollNetworkVolumes() }
         }
         checkFullDiskAccess()
+    }
+
+    // MARK: Opening from outside (the `lince` command, `open -a Lince`, drops on the Dock icon)
+
+    /// Paths that arrived before the window and session were set up.
+    private var pendingOpens: [URL] = []
+    private var started = false
+    /// Reopens the main window if it was closed. Set by the menu commands, which outlive the window.
+    @ObservationIgnored var openMainWindow: (() -> Void)?
+    /// Shows the sheet that installs the `lince` command.
+    var showCLIInstaller = false
+
+    /// Opens each folder in a new tab; for a file, opens its folder with the file selected.
+    func open(_ urls: [URL]) {
+        guard started else {
+            pendingOpens.append(contentsOf: urls)
+            return
+        }
+        var lastTab: TabModel?
+        for url in urls {
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else { continue }
+            if isDir.boolValue && !NSWorkspace.shared.isFilePackage(atPath: url.path) {
+                lastTab = newTab(at: url, after: lastTab ?? activeTab)
+            } else {
+                let tab = newTab(at: url.deletingLastPathComponent(), after: lastTab ?? activeTab)
+                tab.pendingSelection = [url]
+                lastTab = tab
+            }
+        }
+        if NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) == false {
+            openMainWindow?()
+        }
+        NSApp.activate()
     }
 
     // MARK: Tabs
@@ -205,11 +252,14 @@ final class AppModel {
     // MARK: Full Disk Access
 
     private func checkFullDiskAccess() {
-        guard !UserDefaults.standard.bool(forKey: "fdaPromptDismissed") else { return }
+        guard prefs.remindFullDiskAccess else { return }
+        if !Self.hasFullDiskAccess { showFullDiskAccessSheet = true }
+    }
+
+    /// Probes a protected folder; only apps with Full Disk Access can list it.
+    static var hasFullDiskAccess: Bool {
         let probe = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Safari").path
-        if (try? FileManager.default.contentsOfDirectory(atPath: probe)) == nil,
-           FileManager.default.fileExists(atPath: probe) {
-            showFullDiskAccessSheet = true
-        }
+        guard FileManager.default.fileExists(atPath: probe) else { return true }
+        return (try? FileManager.default.contentsOfDirectory(atPath: probe)) != nil
     }
 }

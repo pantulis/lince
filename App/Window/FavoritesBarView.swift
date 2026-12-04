@@ -3,24 +3,26 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Browser-style favorites bar under the toolbar. Entries are filesystem locations or bookmark
-/// folders (which open as menus and can nest). Files and folders dropped on it become entries;
-/// entries can be dragged to reorder them or into folders.
+/// folders, which open as drop-down panels and can nest. Files and folders dropped on the bar
+/// become entries. Entries can be dragged to reorder them, into folders, and back out again.
+/// Folders spring open while something is dragged over them.
 struct FavoritesBarView: View {
     @Environment(AppModel.self) private var app
-    @State private var indicator: BarPosition?
+    @State private var ui = BarUI()
     @State private var widths: [UUID: CGFloat] = [:]
     @State private var frames: [UUID: CGRect] = [:]
-    @State private var prompt: NamePrompt?
-    @State private var promptText = ""
-    @State private var pendingDelete: BarNode?
+    @State private var barWidth: CGFloat = 0
 
     static let dragPrefix = "lince-bar-item:"
 
     var body: some View {
+        @Bindable var ui = ui
         let store = app.favoritesBar
+        let left = store.items.filter { !$0.isRightAligned }
+        let right = store.items.filter(\.isRightAligned)
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 2) {
-                ForEach(store.items) { node in
+                ForEach(left) { node in
                     item(node)
                 }
                 if store.items.isEmpty {
@@ -29,38 +31,60 @@ struct FavoritesBarView: View {
                         .foregroundStyle(.secondary)
                         .padding(.leading, 6)
                 }
+                // The gap between the left and right groups; drops here go to the end of the left group.
                 Spacer(minLength: 40)
                     .overlay(alignment: .leading) {
-                        if indicator == .end, !store.items.isEmpty { InsertionMark() }
+                        if ui.indicator == .end, !store.items.isEmpty { InsertionMark(axis: .horizontal) }
                     }
+                ForEach(right) { node in
+                    item(node)
+                }
             }
             .padding(.horizontal, 8)
-            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            // Fill the bar so right-aligned entries sit at its right edge; scroll when they don't fit.
+            .frame(minWidth: barWidth, alignment: .leading)
         }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { barWidth = $0 }
         .frame(height: 28)
         .contentShape(Rectangle())
-        .onDrop(of: [.fileURL, .plainText], delegate: BarDropDelegate(target: nil, isFolder: false, width: 0,
-                                                                       store: store, indicator: $indicator))
+        .background(WindowReader { ui.hostWindow = $0 })
+        .onAppear {
+            if ui.panels == nil { ui.panels = BarFolderPanels(app: app, ui: ui) }
+        }
+        .onDisappear { ui.panels?.closeAll() }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: .debugOpenBarFolder)) { note in
+            guard let i = note.userInfo?["index"] as? Int else { return }
+            if note.userInfo?["sub"] as? Bool == true {
+                ui.panels?.debugOpenRow(i)
+            } else if store.items.indices.contains(i) {
+                openPanel(store.items[i], toggle: false)
+            }
+        }
+        #endif
+        .onDrop(of: [.fileURL, .plainText],
+                delegate: BarDropDelegate(target: nil, container: .end, isFolder: false, length: 0,
+                                          axis: .horizontal, store: store, ui: ui))
         .contextMenu {
-            Button("New Folder…") { askName("New Folder", "") { store.newFolder(named: $0) } }
+            Button("New Folder…") { ui.askName("New Folder", "") { store.newFolder(named: $0) } }
             if let url = app.activeTab?.url {
                 Button("Add Current Folder") { store.add([url]) }
             }
         }
-        .alert(prompt?.title ?? "", isPresented: Binding(get: { prompt != nil }, set: { if !$0 { prompt = nil } })) {
-            TextField("Name", text: $promptText)
-            Button(prompt?.confirm ?? "OK") {
-                let text = promptText.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !text.isEmpty { prompt?.action(text) }
-                prompt = nil
+        .alert(ui.prompt?.title ?? "", isPresented: Binding(get: { ui.prompt != nil }, set: { if !$0 { ui.prompt = nil } })) {
+            TextField("Name", text: $ui.promptText)
+            Button(ui.prompt?.confirm ?? "OK") {
+                let text = ui.promptText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty { ui.prompt?.action(text) }
+                ui.prompt = nil
             }
-            Button("Cancel", role: .cancel) { prompt = nil }
+            Button("Cancel", role: .cancel) { ui.prompt = nil }
         }
-        .confirmationDialog("Delete “\(pendingDelete?.name ?? "")” and everything in it?",
-                            isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })) {
+        .confirmationDialog("Delete “\(ui.pendingDelete?.name ?? "")” and everything in it?",
+                            isPresented: Binding(get: { ui.pendingDelete != nil }, set: { if !$0 { ui.pendingDelete = nil } })) {
             Button("Delete Folder", role: .destructive) {
-                if let node = pendingDelete { store.remove(node.id) }
-                pendingDelete = nil
+                if let node = ui.pendingDelete { store.remove(node.id) }
+                ui.pendingDelete = nil
             }
         } message: {
             Text("Only the favorites are removed. Files on disk are not touched.")
@@ -71,16 +95,19 @@ struct FavoritesBarView: View {
 
     private func item(_ node: BarNode) -> some View {
         let store = app.favoritesBar
-        let missing = !node.isFolder && !exists(node)
+        let missing = !node.isFolder && !BarNodes.exists(node)
+        let isOpen = ui.panels?.openIDs.first == node.id
+        let highlighted = ui.indicator == .into(node.id) || isOpen
         return Button {
             if node.isFolder {
-                showFolderMenu(node)
+                openPanel(node, toggle: true)
             } else {
+                ui.panels?.closeAll()
                 app.openBarLocation(node, inNewTab: NSEvent.modifierFlags.contains(.command))
             }
         } label: {
             HStack(spacing: 4) {
-                Image(nsImage: icon(for: node))
+                Image(nsImage: BarNodes.icon(for: node))
                     .resizable()
                     .frame(width: 16, height: 16)
                 Text(node.name)
@@ -97,51 +124,130 @@ struct FavoritesBarView: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
             .background(RoundedRectangle(cornerRadius: 5)
-                .fill(indicator == .into(node.id) ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.0001)))
+                .fill(highlighted ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.0001)))
             .contentShape(Rectangle())
             .opacity(missing ? 0.45 : 1)
+            .fixedSize()
         }
         .buttonStyle(BarButtonStyle())
         .help(node.isFolder ? node.name : (node.url?.path ?? node.name) + (missing ? " (not found)" : ""))
         .accessibilityLabel(node.isFolder ? "\(node.name), folder" : node.name)
-        .overlay(alignment: .leading) { if indicator == .before(node.id) { InsertionMark().offset(x: -2) } }
-        .overlay(alignment: .trailing) { if indicator == .after(node.id) { InsertionMark().offset(x: 2) } }
+        .overlay(alignment: .leading) { if ui.indicator == .before(node.id) { InsertionMark(axis: .horizontal).offset(x: -2) } }
+        .overlay(alignment: .trailing) { if ui.indicator == .after(node.id) { InsertionMark(axis: .horizontal).offset(x: 2) } }
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame in
             widths[node.id] = frame.width
             frames[node.id] = frame
         }
+        .onHover { inside in
+            // Like a menu bar: once a folder is open, hovering another folder switches to it.
+            if inside, node.isFolder, let panels = ui.panels, panels.isOpen, !isOpen { openPanel(node, toggle: false) }
+        }
         .onDrag { NSItemProvider(object: (Self.dragPrefix + node.id.uuidString) as NSString) }
-        .onDrop(of: [.fileURL, .plainText], delegate: BarDropDelegate(target: node.id, isFolder: node.isFolder,
-                                                                       width: widths[node.id] ?? 80,
-                                                                       store: store, indicator: $indicator))
-        .contextMenu { contextMenu(for: node) }
+        .onDrop(of: [.fileURL, .plainText],
+                delegate: BarDropDelegate(target: node.id, container: .end, isFolder: node.isFolder,
+                                          length: widths[node.id] ?? 80, axis: .horizontal, store: store, ui: ui,
+                                          onSpring: node.isFolder ? { openPanel(node, toggle: false) } : nil))
+        .contextMenu { BarItemMenu(node: node, app: app, ui: ui) }
     }
 
-    @ViewBuilder
-    private func contextMenu(for node: BarNode) -> some View {
+    private func openPanel(_ node: BarNode, toggle: Bool) {
+        guard let window = ui.hostWindow, let frame = frames[node.id], let panels = ui.panels else { return }
+        let anchor = BarFolderPanels.screenRect(frame, in: window)
+        if toggle { panels.toggleFromBar(node.id, anchor: anchor) } else { panels.openFromBar(node.id, anchor: anchor) }
+    }
+}
+
+// MARK: - Shared state
+
+/// State shared by the bar and its folder panels: the drop indicator, spring-loading, and the
+/// name prompt and delete confirmation (shown from the main window).
+@Observable
+final class BarUI {
+    var indicator: BarPosition?
+    var prompt: NamePrompt?
+    var promptText = ""
+    var pendingDelete: BarNode?
+    var panels: BarFolderPanels?
+    @ObservationIgnored weak var hostWindow: NSWindow?
+    @ObservationIgnored private var springTask: Task<Void, Never>?
+    @ObservationIgnored private var springTarget: UUID?
+
+    func askName(_ title: String, _ initial: String, confirm: String = "Create",
+                 action: @escaping (String) -> Void) {
+        panels?.closeAll()
+        promptText = initial
+        prompt = NamePrompt(title: title, confirm: confirm, action: action)
+    }
+
+    func confirmDelete(_ node: BarNode) {
+        panels?.closeAll()
+        pendingDelete = node
+    }
+
+    /// Runs `action` once a drag has rested on folder `id` for a moment.
+    func springLoad(_ id: UUID, _ action: @escaping () -> Void) {
+        guard springTarget != id else { return }
+        cancelSpring()
+        springTarget = id
+        springTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, self?.springTarget == id else { return }
+            self?.springTarget = nil
+            action()
+        }
+    }
+
+    func cancelSpring(_ id: UUID? = nil) {
+        if let id, id != springTarget { return }
+        springTask?.cancel()
+        springTask = nil
+        springTarget = nil
+    }
+}
+
+struct NamePrompt {
+    var title: String
+    var confirm: String
+    var action: (String) -> Void
+}
+
+// MARK: - Context menu
+
+/// The context menu for an entry, on the bar or in a folder panel.
+struct BarItemMenu: View {
+    let node: BarNode
+    let app: AppModel
+    let ui: BarUI
+
+    var body: some View {
         let store = app.favoritesBar
         if node.isFolder {
-            Button("Open All in Tabs") { app.openAllInTabs(node) }
-                .disabled(BarMenuBuilder.directLocations(node).isEmpty)
+            Button("Open All in Tabs") { ui.panels?.closeAll(); app.openAllInTabs(node) }
+                .disabled(BarNodes.directLocations(node).isEmpty)
             Button("New Folder Inside…") {
-                askName("New Folder", "") { store.newFolder(named: $0, at: .into(node.id)) }
+                ui.askName("New Folder", "") { store.newFolder(named: $0, at: .into(node.id)) }
             }
         } else if let url = node.url {
-            Button("Open") { app.openBarLocation(node, inNewTab: false) }
-            Button("Open in New Tab") { app.openBarLocation(node, inNewTab: true) }
-            Button("Show in Enclosing Folder") { app.revealInLince(url) }
+            Button("Open") { ui.panels?.closeAll(); app.openBarLocation(node, inNewTab: false) }
+            Button("Open in New Tab") { ui.panels?.closeAll(); app.openBarLocation(node, inNewTab: true) }
+            Button("Show in Enclosing Folder") { ui.panels?.closeAll(); app.revealInLince(url) }
+        }
+        if store.isTopLevel(node.id) {
+            Button(node.isRightAligned ? "Align Left" : "Align Right") {
+                store.setAlignRight(node.id, !node.isRightAligned)
+            }
         }
         Divider()
-        Button("Rename…") { askName("Rename", node.name, confirm: "Rename") { store.rename(node.id, to: $0) } }
-        moveToMenu(node)
-        Button("New Folder…") { askName("New Folder", "") { store.newFolder(named: $0, at: .after(node.id)) } }
+        Button("Rename…") { ui.askName("Rename", node.name, confirm: "Rename") { store.rename(node.id, to: $0) } }
+        moveToMenu
+        Button("New Folder…") { ui.askName("New Folder", "") { store.newFolder(named: $0, at: .after(node.id)) } }
         Divider()
         Button(node.isFolder ? "Delete Folder" : "Remove from Favorites Bar") {
-            if node.isFolder, !(node.children ?? []).isEmpty { pendingDelete = node } else { store.remove(node.id) }
+            if node.isFolder, !(node.children ?? []).isEmpty { ui.confirmDelete(node) } else { store.remove(node.id) }
         }
     }
 
-    private func moveToMenu(_ node: BarNode) -> some View {
+    private var moveToMenu: some View {
         let store = app.favoritesBar
         let folders = store.folders(excluding: node.id)
         return Menu("Move To") {
@@ -154,48 +260,18 @@ struct FavoritesBarView: View {
             }
         }
     }
-
-    // MARK: Folder menu
-
-    private func showFolderMenu(_ node: BarNode) {
-        guard let window = NSApp.keyWindow ?? NSApp.mainWindow, let view = window.contentView,
-              let frame = frames[node.id] else { return }
-        let menu = BarMenuBuilder(app: app) { title, initial, action in
-            askName(title, initial, action: action)
-        }.menu(for: node)
-        let y = view.isFlipped ? frame.maxY + 2 : view.bounds.height - frame.maxY - 2
-        menu.popUp(positioning: nil, at: NSPoint(x: frame.minX, y: y), in: view)
-    }
-
-    // MARK: Helpers
-
-    private func askName(_ title: String, _ initial: String, confirm: String = "Create",
-                         action: @escaping (String) -> Void) {
-        promptText = initial
-        prompt = NamePrompt(title: title, confirm: confirm, action: action)
-    }
-
-    private func exists(_ node: BarNode) -> Bool {
-        guard let url = node.url else { return false }
-        return FileManager.default.fileExists(atPath: url.path)
-    }
-
-    private func icon(for node: BarNode) -> NSImage {
-        BarMenuBuilder.icon(for: node)
-    }
 }
 
-struct NamePrompt {
-    var title: String
-    var confirm: String
-    var action: (String) -> Void
-}
+// MARK: - Small views
 
-private struct InsertionMark: View {
+struct InsertionMark: View {
+    enum Axis { case horizontal, vertical }
+    let axis: Axis
+
     var body: some View {
         RoundedRectangle(cornerRadius: 1)
             .fill(Color.accentColor)
-            .frame(width: 2, height: 18)
+            .frame(width: axis == .horizontal ? 2 : nil, height: axis == .horizontal ? 18 : 2)
     }
 }
 
@@ -217,111 +293,111 @@ private struct HoverHighlight: ViewModifier {
     }
 }
 
+/// Reports the window a SwiftUI view lives in.
+struct WindowReader: NSViewRepresentable {
+    let onWindow: (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> ReaderView {
+        let view = ReaderView()
+        view.onWindow = onWindow
+        return view
+    }
+
+    func updateNSView(_ view: ReaderView, context: Context) {}
+
+    final class ReaderView: NSView {
+        var onWindow: ((NSWindow?) -> Void)?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            onWindow?(window)
+        }
+    }
+}
+
 // MARK: - Drop handling
 
-/// Drops on an entry land before or after it (by horizontal half); on a folder, the middle
-/// of the button drops into the folder. Drops on empty bar space append to the end.
+/// Drops on an entry land before or after it (by halves along the axis); on a folder, the
+/// middle half drops into the folder, and resting there springs the folder open. Drops on
+/// empty space go to `container` (the end of the bar, or the end of a folder).
 struct BarDropDelegate: DropDelegate {
     let target: UUID?
+    let container: BarPosition
     let isFolder: Bool
-    let width: CGFloat
+    let length: CGFloat
+    let axis: InsertionMark.Axis
     let store: FavoritesBarStore
-    @Binding var indicator: BarPosition?
+    let ui: BarUI
+    var onSpring: (() -> Void)?
 
     private func position(_ info: DropInfo) -> BarPosition {
-        guard let target else { return .end }
-        let x = info.location.x
+        guard let target else { return container }
+        let p = axis == .horizontal ? info.location.x : info.location.y
         if isFolder {
-            if x < width * 0.25 { return .before(target) }
-            if x > width * 0.75 { return .after(target) }
+            if p < length * 0.25 { return .before(target) }
+            if p > length * 0.75 { return .after(target) }
             return .into(target)
         }
-        return x < width / 2 ? .before(target) : .after(target)
+        return p < length / 2 ? .before(target) : .after(target)
     }
 
     func validateDrop(info: DropInfo) -> Bool {
-        info.hasItemsConforming(to: [.fileURL]) || info.hasItemsConforming(to: [.plainText])
+        return info.hasItemsConforming(to: [.fileURL]) || info.hasItemsConforming(to: [.plainText])
     }
 
-    func dropEntered(info: DropInfo) { indicator = position(info) }
+    func dropEntered(info: DropInfo) { update(info) }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        indicator = position(info)
+        update(info)
         return DropProposal(operation: info.hasItemsConforming(to: [.fileURL]) ? .copy : .move)
     }
 
+    private func update(_ info: DropInfo) {
+        let pos = position(info)
+        if ui.indicator != pos { ui.indicator = pos }
+        if case .into(let id) = pos, target == id, let onSpring {
+            ui.springLoad(id, onSpring)
+        } else if let target {
+            ui.cancelSpring(target)
+        }
+    }
+
     func dropExited(info: DropInfo) {
-        if indicator == position(info) || target == nil { indicator = nil }
+        if let target {
+            ui.cancelSpring(target)
+            switch ui.indicator {
+            case .before(target)?, .after(target)?, .into(target)?: ui.indicator = nil
+            default: break
+            }
+        } else if ui.indicator == container {
+            ui.indicator = nil
+        }
     }
 
     func performDrop(info: DropInfo) -> Bool {
         let pos = position(info)
-        indicator = nil
-        let store = store
-        let fileProviders = info.itemProviders(for: [.fileURL])
-        if !fileProviders.isEmpty {
-            Task {
-                var urls: [URL] = []
-                for provider in fileProviders {
-                    let url: URL? = await withCheckedContinuation { cont in
-                        _ = provider.loadObject(ofClass: URL.self) { url, _ in cont.resume(returning: url) }
-                    }
-                    if let url { urls.append(url) }
-                }
-                store.add(urls, at: pos)
-            }
+        ui.indicator = nil
+        ui.cancelSpring()
+        // Read the drag pasteboard directly: it's available synchronously during the drop,
+        // whereas loading through the item providers never completed for drags within Lince.
+        let pasteboard = NSPasteboard(name: .drag)
+        if let text = pasteboard.string(forType: .string), text.hasPrefix(FavoritesBarView.dragPrefix) {
+            guard let id = UUID(uuidString: String(text.dropFirst(FavoritesBarView.dragPrefix.count))) else { return false }
+            store.move(id, to: pos)
             return true
         }
-        guard let provider = info.itemProviders(for: [.plainText]).first else { return false }
-        Task {
-            let text: String? = await withCheckedContinuation { cont in
-                _ = provider.loadObject(ofClass: String.self) { s, _ in cont.resume(returning: s) }
-            }
-            guard let text, text.hasPrefix(FavoritesBarView.dragPrefix),
-                  let id = UUID(uuidString: String(text.dropFirst(FavoritesBarView.dragPrefix.count))) else { return }
-            store.move(id, to: pos)
-        }
+        let urls = (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        guard !urls.isEmpty else { return false }
+        store.add(urls, at: pos)
         return true
     }
 }
 
-// MARK: - Folder menus (AppKit)
+// MARK: - Helpers
 
-/// Builds the drop-down NSMenu for a bookmark folder, with nested submenus for subfolders.
-struct BarMenuBuilder {
-    let app: AppModel
-    let askName: (String, String, @escaping (String) -> Void) -> Void
-
-    func menu(for folder: BarNode) -> NSMenu {
-        let menu = NSMenu(title: folder.name)
-        menu.autoenablesItems = false
-        let children = folder.children ?? []
-        for child in children {
-            let item = ClosureMenuItem.make(title: child.name) { [app] in
-                if !child.isFolder { app.openBarLocation(child, inNewTab: NSEvent.modifierFlags.contains(.command)) }
-            }
-            item.image = Self.icon(for: child)
-            if child.isFolder {
-                item.submenu = self.menu(for: child)
-            } else {
-                item.toolTip = child.url?.path
-            }
-            menu.addItem(item)
-        }
-        if children.isEmpty {
-            let empty = NSMenuItem(title: "Empty", action: nil, keyEquivalent: "")
-            empty.isEnabled = false
-            menu.addItem(empty)
-        }
-        menu.addItem(.separator())
-        let openAll = ClosureMenuItem.make(title: "Open All in Tabs") { [app] in app.openAllInTabs(folder) }
-        openAll.isEnabled = !Self.directLocations(folder).isEmpty
-        menu.addItem(openAll)
-        let store = app.favoritesBar
-        menu.addItem(ClosureMenuItem.make(title: "New Folder Inside…") {
-            askName("New Folder", "") { store.newFolder(named: $0, at: .into(folder.id)) }
-        })
-        return menu
+enum BarNodes {
+    static func exists(_ node: BarNode) -> Bool {
+        guard let url = node.url else { return false }
+        return FileManager.default.fileExists(atPath: url.path)
     }
 
     /// Folder locations directly inside a bookmark folder (not nested ones).
@@ -348,22 +424,4 @@ struct BarMenuBuilder {
         image.size = NSSize(width: 16, height: 16)
         return image
     }
-}
-
-/// Builds menu items that run a closure. The target is kept alive by `representedObject`,
-/// since `NSMenuItem.target` is weak.
-enum ClosureMenuItem {
-    static func make(title: String, handler: @escaping () -> Void) -> NSMenuItem {
-        let action = MenuAction(handler)
-        let item = NSMenuItem(title: title, action: #selector(MenuAction.fire), keyEquivalent: "")
-        item.target = action
-        item.representedObject = action
-        return item
-    }
-}
-
-final class MenuAction: NSObject {
-    private let handler: () -> Void
-    init(_ handler: @escaping () -> Void) { self.handler = handler }
-    @objc func fire() { handler() }
 }

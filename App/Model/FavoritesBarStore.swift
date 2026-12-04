@@ -12,6 +12,10 @@ struct BarNode: Codable, Identifiable, Hashable {
     var bookmark: Data?
     /// Non-nil for bookmark folders.
     var children: [BarNode]?
+    /// Top-level entries only: shown in the group at the right end of the bar.
+    var alignRight: Bool?
+
+    var isRightAligned: Bool { alignRight == true }
 
     var isFolder: Bool { children != nil }
 
@@ -95,6 +99,21 @@ final class FavoritesBarStore {
         save()
     }
 
+    /// Moves a top-level entry to the other end of the bar: to the inner edge of the right
+    /// group, or the end of the left group, so it lands next to where it was.
+    func setAlignRight(_ id: UUID, _ right: Bool) {
+        guard let i = items.firstIndex(where: { $0.id == id }), items[i].isRightAligned != right else { return }
+        var node = items.remove(at: i)
+        node.alignRight = right ? true : nil
+        let index = right
+            ? (items.firstIndex(where: \.isRightAligned) ?? items.endIndex)
+            : (items.lastIndex(where: { !$0.isRightAligned }).map { $0 + 1 } ?? 0)
+        items.insert(node, at: index)
+        save()
+    }
+
+    func isTopLevel(_ id: UUID) -> Bool { items.contains { $0.id == id } }
+
     func remove(_ id: UUID) {
         _ = Self.remove(id, from: &items)
         save()
@@ -119,9 +138,20 @@ final class FavoritesBarStore {
     // MARK: Tree helpers
 
     private func insert(_ nodes: [BarNode], at position: BarPosition) {
+        // Entries take the side of the top-level entry they're dropped beside; anywhere else
+        // (inside a folder, or the bar's empty space) they're left-aligned.
+        var nodes = nodes
+        var side: Bool?
+        switch position {
+        case .before(let t), .after(let t): side = items.first { $0.id == t }?.alignRight
+        case .into, .end: side = nil
+        }
+        for i in nodes.indices { nodes[i].alignRight = side }
         switch position {
         case .end:
-            items.append(contentsOf: nodes)
+            // The end of the left group: the empty space between the two groups.
+            let index = items.firstIndex(where: \.isRightAligned) ?? items.endIndex
+            items.insert(contentsOf: nodes, at: index)
         case .into(let folder):
             if !Self.withChildren(of: folder, in: &items, { $0.append(contentsOf: nodes) }) {
                 items.append(contentsOf: nodes)

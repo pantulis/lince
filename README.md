@@ -21,6 +21,21 @@ open build/DerivedData/Build/Products/Debug/Lince.app
 For full access to protected folders, grant Lince **Full Disk Access** in
 System Settings › Privacy & Security.
 
+## Command-line tool
+
+Lince ships a `lince` command inside the app (`Lince.app/Contents/Helpers/lince`).
+Install it from **Lince › Install Command Line Tool…**, choosing `~/.local/bin`, `~/bin`,
+Homebrew's bin folder, any writable folder on your PATH, or another folder. No admin rights needed.
+
+```sh
+lince                # open the current folder
+lince ~/src a b      # each folder in a new tab
+lince notes.txt      # open its folder with the file selected
+lince -b .           # don't bring Lince to the front
+```
+
+The tool finds Lince by bundle ID, so it keeps working if you move the app. Source: `Tools/lince-cli`.
+
 ## Tests
 
 ```sh
@@ -49,3 +64,15 @@ Packages/LinceCore/     UI-free core (Swift package)
 renders the window to a PNG without needing Screen Recording permission.
 
 Set `LINCE_SUPPORT_DIR=/some/folder` to use a throwaway data folder (favorites, favorites bar, session) instead of `~/Library/Application Support/Lince`.
+
+## Markdown preview
+
+Space on a Markdown file (`.md`, `.markdown`, …) opens Lince's own read-only preview instead of
+Quick Look. It follows the selection, reloads when the file changes, and Space or Esc closes it.
+Rendering uses [swift-markdown-engine](https://github.com/nodes-app/swift-markdown-engine)
+(Apache 2.0) with its bundled highlight.js (BSD-3-Clause) and SwiftMath (MIT) bridges; a
+distributed build must reproduce their licences.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

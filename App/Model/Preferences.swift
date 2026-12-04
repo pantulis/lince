@@ -40,6 +40,12 @@ enum Column: String, CaseIterable, Codable, Identifiable {
     }
 }
 
+/// Where ⌘T opens a new tab.
+enum NewTabLocation: String, CaseIterable, Identifiable {
+    case currentFolder, startFolder
+    var id: String { rawValue }
+}
+
 /// Global view settings (v1: no per-folder settings, never written to .DS_Store).
 @Observable
 final class Preferences {
@@ -55,11 +61,26 @@ final class Preferences {
     var favoritesBarVisible: Bool { didSet { defaults.set(favoritesBarVisible, forKey: "favoritesBarVisible") } }
     var sidebarWidth: Double { didSet { defaults.set(sidebarWidth, forKey: "sidebarWidth") } }
     var inspectorWidth: Double { didSet { defaults.set(inspectorWidth, forKey: "inspectorWidth") } }
+    /// Reopen last session's tabs at launch.
+    var restoreTabs: Bool { didSet { defaults.set(restoreTabs, forKey: "restoreTabs") } }
+    /// Folder for the first tab when nothing is restored, and for new tabs when `newTabLocation` is `.startFolder`.
+    var startFolderPath: String? { didSet { defaults.set(startFolderPath, forKey: "startFolderPath") } }
+    var newTabLocation: NewTabLocation { didSet { defaults.set(newTabLocation.rawValue, forKey: "newTabLocation") } }
+    /// Show the Full Disk Access reminder at launch when access is missing.
+    var remindFullDiskAccess: Bool { didSet { defaults.set(!remindFullDiskAccess, forKey: "fdaPromptDismissed") } }
+
+    /// The start folder, falling back to Home when unset or gone.
+    var startFolder: URL {
+        if let startFolderPath, FileManager.default.fileExists(atPath: startFolderPath) {
+            return URL(fileURLWithPath: startFolderPath, isDirectory: true)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
+    }
 
     init() {
         defaults.register(defaults: [
             "showHidden": false, "showExtensions": true, "calculateFolderSizes": true,
-            "inspectorVisible": true, "sidebarVisible": true, "favoritesBarVisible": true, "sidebarWidth": 220.0, "inspectorWidth": 300.0,
+            "inspectorVisible": true, "sidebarVisible": true, "favoritesBarVisible": true, "restoreTabs": true, "sidebarWidth": 220.0, "inspectorWidth": 300.0,
         ])
         showHidden = defaults.bool(forKey: "showHidden")
         showExtensions = defaults.bool(forKey: "showExtensions")
@@ -69,6 +90,10 @@ final class Preferences {
         favoritesBarVisible = defaults.bool(forKey: "favoritesBarVisible")
         sidebarWidth = defaults.double(forKey: "sidebarWidth")
         inspectorWidth = defaults.double(forKey: "inspectorWidth")
+        restoreTabs = defaults.bool(forKey: "restoreTabs")
+        startFolderPath = defaults.string(forKey: "startFolderPath")
+        newTabLocation = NewTabLocation(rawValue: defaults.string(forKey: "newTabLocation") ?? "") ?? .currentFolder
+        remindFullDiskAccess = !defaults.bool(forKey: "fdaPromptDismissed")
         sortOrder = Self.loadCodable(FileSortOrder.self, "sortOrder", defaults) ?? FileSortOrder()
         let cols = Self.loadCodable([Column].self, "visibleColumns", defaults) ?? [.name, .modified, .size, .kind]
         visibleColumns = Set(cols).union([.name])
