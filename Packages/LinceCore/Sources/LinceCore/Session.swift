@@ -44,8 +44,10 @@ public struct SessionState: Codable, Sendable, Equatable {
 /// JSON file storage in ~/Library/Application Support/Lince.
 public enum AppStorageFiles {
     public static var directory: URL {
+        // LINCE_SUPPORT_DIR points Lince at a throwaway data folder (tests, screenshots).
+        let override = ProcessInfo.processInfo.environment["LINCE_SUPPORT_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("Lince", isDirectory: true)
+        let dir = override ?? base.appendingPathComponent("Lince", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }

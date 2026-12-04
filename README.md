@@ -47,3 +47,5 @@ Packages/LinceCore/     UI-free core (Swift package)
 
 `LINCE_SNAPSHOT=/tmp/out.png LINCE_SNAPSHOT_QUIT=1 LINCE_OPEN=~/src LINCE_SCRIPT="expand=0,select=1" Lince.app/Contents/MacOS/Lince`
 renders the window to a PNG without needing Screen Recording permission.
+
+Set `LINCE_SUPPORT_DIR=/some/folder` to use a throwaway data folder (favorites, favorites bar, session) instead of `~/Library/Application Support/Lince`.

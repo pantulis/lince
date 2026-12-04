@@ -107,6 +107,17 @@ final class FileListViewController: NSViewController {
     private var renamingURL: URL?
     private var renameCancelled = false
     private var didRestoreScroll = false
+    /// The ".." row shown at the top of the list; it opens the enclosing folder.
+    let parentRow = ParentRowItem()
+    /// Whether the ".." row is currently part of the outline. Captured at each full reload so
+    /// incremental updates use the same row offsets the outline was loaded with.
+    private var showsParentRow = false
+    private var rootOffset: Int { showsParentRow ? 1 : 0 }
+
+    private func reloadRoot() {
+        showsParentRow = tab?.canGoUp ?? false
+        outline.reloadData()
+    }
 
     init(tab: TabModel) {
         self.tab = tab
@@ -186,7 +197,7 @@ final class FileListViewController: NSViewController {
         }
         syncSortIndicator()
         fitNameColumn()
-        outline.reloadData()
+        reloadRoot()
         restoreAfterFullReload(tab?.tree.root)
     }
 
@@ -255,8 +266,11 @@ final class FileListViewController: NSViewController {
 
     var topVisiblePath: String? {
         let r = outline.rows(in: outline.visibleRect)
-        guard r.length > 0, let row = outline.item(atRow: r.location) as? RowItem else { return nil }
-        return row.item.url.path
+        guard r.length > 0 else { return nil }
+        for i in r.location..<(r.location + r.length) {
+            if let row = outline.item(atRow: i) as? RowItem { return row.item.url.path }
+        }
+        return nil
     }
 
     func focus() {
@@ -267,12 +281,28 @@ final class FileListViewController: NSViewController {
 
     @objc private func doubleClicked(_ sender: Any?) {
         let row = outline.clickedRow
-        guard row >= 0, let item = outline.item(atRow: row) as? RowItem else { return }
+        guard row >= 0 else { return }
+        if outline.item(atRow: row) is ParentRowItem {
+            openParent(inNewTab: NSEvent.modifierFlags.contains(.command))
+            return
+        }
+        guard let item = outline.item(atRow: row) as? RowItem else { return }
         let newTab = NSEvent.modifierFlags.contains(.command)
         open(item.item, inNewTab: newTab)
     }
 
+    /// Whether the selection is just the ".." row.
+    var parentRowIsSelected: Bool {
+        outline.selectedRowIndexes.count == 1 && outline.item(atRow: outline.selectedRow) is ParentRowItem
+    }
+
+    func openParent(inNewTab: Bool) {
+        guard let tab, tab.canGoUp else { return }
+        if inNewTab { app.newTab(at: tab.url.deletingLastPathComponent(), after: tab) } else { tab.goUp() }
+    }
+
     func openSelection(inNewTab: Bool) {
+        if parentRowIsSelected { openParent(inNewTab: inNewTab); return }
         let rows = selectedRows
         if rows.count == 1 {
             open(rows[0].item, inNewTab: inNewTab)
@@ -306,6 +336,7 @@ final class FileListViewController: NSViewController {
     // MARK: Rename
 
     func beginRename() {
+        if parentRowIsSelected { openParent(inNewTab: false); return }
         guard outline.selectedRowIndexes.count == 1 else { return }
         beginRename(row: outline.selectedRow)
     }
@@ -426,6 +457,7 @@ final class FileListViewController: NSViewController {
         if rows.count == 1, rows[0].item.isContainer {
             _ = add("Add to Sidebar", #selector(menuAddToSidebar), "sidebar.left")
         }
+        if !rows.isEmpty { _ = add("Add to Favorites Bar", #selector(menuAddToBar), "star") }
         _ = add("Show in Finder", #selector(menuShowInFinder), "macwindow")
         return menu
     }
@@ -462,6 +494,7 @@ final class FileListViewController: NSViewController {
     @objc private func menuCopyPath() { app.copyPaths(selectedURLs) }
     @objc private func menuDownload() { app.download(selectedURLs) }
     @objc private func menuEvict() { app.evict(selectedURLs) }
+    @objc private func menuAddToBar() { app.favoritesBar.add(selectedURLs); app.prefs.favoritesBarVisible = true }
     @objc private func menuAddToSidebar() { selectedURLs.forEach { app.favorites.add($0) } }
 
     @objc private func menuShowInFinder() {
@@ -537,7 +570,7 @@ extension FileListViewController: FileTreeDelegate {
         isRestoringSelection = true
         if change.full {
             if isRoot {
-                outline.reloadData()
+                reloadRoot()
             } else {
                 outline.reloadItem(parent, reloadChildren: true)
             }
@@ -545,8 +578,10 @@ extension FileListViewController: FileTreeDelegate {
             if !selected.isEmpty { select(urls: selected.map { URL(fileURLWithPath: $0) }) }
         } else {
             outline.beginUpdates()
-            if !change.removed.isEmpty { outline.removeItems(at: change.removed, inParent: parent, withAnimation: []) }
-            if !change.inserted.isEmpty { outline.insertItems(at: change.inserted, inParent: parent, withAnimation: []) }
+            let shift = isRoot ? rootOffset : 0
+            let removed = change.removed.shifted(by: shift), inserted = change.inserted.shifted(by: shift)
+            if !removed.isEmpty { outline.removeItems(at: removed, inParent: parent, withAnimation: []) }
+            if !inserted.isEmpty { outline.insertItems(at: inserted, inParent: parent, withAnimation: []) }
             outline.endUpdates()
             for row in change.updated where outline.row(forItem: row) >= 0 {
                 outline.reloadItem(row, reloadChildren: false)
@@ -576,12 +611,13 @@ extension FileListViewController: NSOutlineViewDataSource, NSOutlineViewDelegate
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
         guard let tab else { return 0 }
         if let row = item as? RowItem { return row.child?.rows.count ?? 0 }
-        return tab.tree.root.rows.count
+        return tab.tree.root.rows.count + rootOffset
     }
 
     func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
         if let row = item as? RowItem, let child = row.child { return child.rows[index] }
-        return tab!.tree.root.rows[index]
+        if showsParentRow && index == 0 { return parentRow }
+        return tab!.tree.root.rows[index - rootOffset]
     }
 
     func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
@@ -606,6 +642,17 @@ extension FileListViewController: NSOutlineViewDataSource, NSOutlineViewDelegate
     }
 
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+        if item is ParentRowItem {
+            guard tableColumn?.identifier.rawValue == Column.name.rawValue else { return nil }
+            let id = NSUserInterfaceItemIdentifier("name")
+            let cell = outlineView.makeView(withIdentifier: id, owner: self) as? NameCellView ?? {
+                let c = NameCellView(frame: .zero)
+                c.identifier = id
+                return c
+            }()
+            cell.configureParent(tab?.url.deletingLastPathComponent())
+            return cell
+        }
         guard let tableColumn, let row = item as? RowItem, let col = Column(rawValue: tableColumn.identifier.rawValue),
               let tab else { return nil }
         let file = row.item
@@ -688,12 +735,20 @@ extension FileListViewController: NSOutlineViewDataSource, NSOutlineViewDelegate
 
     func outlineView(_ outlineView: NSOutlineView, validateDrop info: any NSDraggingInfo, proposedItem item: Any?,
                      proposedChildIndex index: Int) -> NSDragOperation {
-        var target = item as? RowItem
-        if let t = target, !t.item.isContainer {
-            target = t.parentNode?.parentRow
+        let destination: URL
+        if item is ParentRowItem, let tab {
+            // Dropping on ".." moves items up into the enclosing folder.
+            outlineView.setDropItem(item, dropChildIndex: NSOutlineViewDropOnItemIndex)
+            destination = tab.url.deletingLastPathComponent()
+        } else {
+            var target = item as? RowItem
+            if let t = target, !t.item.isContainer {
+                target = t.parentNode?.parentRow
+            }
+            outlineView.setDropItem(target, dropChildIndex: NSOutlineViewDropOnItemIndex)
+            guard let url = target?.item.url ?? tab?.url else { return [] }
+            destination = url
         }
-        outlineView.setDropItem(target, dropChildIndex: NSOutlineViewDropOnItemIndex)
-        guard let destination = target?.item.url ?? tab?.url else { return [] }
         let sources = urls(from: info)
         guard !sources.isEmpty else { return [] }
         // Don't drop a folder into itself, or items into the folder they're already in.
@@ -705,7 +760,8 @@ extension FileListViewController: NSOutlineViewDataSource, NSOutlineViewDelegate
     }
 
     func outlineView(_ outlineView: NSOutlineView, acceptDrop info: any NSDraggingInfo, item: Any?, childIndex index: Int) -> Bool {
-        guard let destination = (item as? RowItem)?.item.url ?? tab?.url else { return false }
+        let parentURL = item is ParentRowItem ? tab?.url.deletingLastPathComponent() : nil
+        guard let destination = parentURL ?? (item as? RowItem)?.item.url ?? tab?.url else { return false }
         let sources = urls(from: info)
         guard !sources.isEmpty else { return false }
         let op = dropOperation(sources: sources, destination: destination, info: info)
@@ -790,5 +846,15 @@ extension FileListViewController: QLPreviewPanelDataSource, QLPreviewPanelDelega
             return true
         }
         return false
+    }
+}
+
+/// Outline item for the ".." row. Not a `RowItem`, so selection-based file commands never see it.
+final class ParentRowItem: NSObject {}
+
+private extension IndexSet {
+    func shifted(by offset: Int) -> IndexSet {
+        guard offset != 0 else { return self }
+        return IndexSet(map { $0 + offset })
     }
 }

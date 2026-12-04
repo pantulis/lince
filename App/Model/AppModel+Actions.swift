@@ -110,6 +110,52 @@ extension AppModel {
         refresh(directories: urls.map { $0.deletingLastPathComponent() })
     }
 
+    // MARK: Favorites bar
+
+    /// Adds the selected items (files or folders) to the favorites bar, or the current folder
+    /// when nothing is selected.
+    func addSelectionToFavoritesBar() {
+        let urls = selectedURLs
+        if urls.isEmpty, let url = activeTab?.url {
+            favoritesBar.add([url])
+        } else {
+            favoritesBar.add(urls)
+        }
+        prefs.favoritesBarVisible = true
+    }
+
+    /// Folders open in Lince (current tab, or a new one); files open in their default app.
+    func openBarLocation(_ node: BarNode, inNewTab: Bool) {
+        guard let url = node.url else { return }
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else {
+            NSSound.beep()
+            return
+        }
+        if isDir.boolValue && !NSWorkspace.shared.isFilePackage(atPath: url.path) {
+            if inNewTab || activeTab == nil {
+                newTab(at: url, after: activeTab)
+            } else {
+                activeTab?.navigate(to: url)
+            }
+        } else {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func openAllInTabs(_ folder: BarNode) {
+        var after = activeTab
+        for url in BarMenuBuilder.directLocations(folder) {
+            after = newTab(at: url, select: false, after: after)
+        }
+    }
+
+    /// Shows the item selected in its enclosing folder, in the current tab.
+    func revealInLince(_ url: URL) {
+        let parent = url.deletingLastPathComponent()
+        if let tab = activeTab { tab.navigate(to: parent, select: [url]) } else { newTab(at: parent) }
+    }
+
     func addSelectionToSidebar() {
         let urls = selectedURLs.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
         if urls.isEmpty, let url = activeTab?.url {

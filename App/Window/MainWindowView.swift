@@ -10,6 +10,9 @@ struct MainWindowView: View {
             if let tab = app.activeTab {
                 ToolbarView(tab: tab)
                     .zIndex(5)
+                if app.prefs.favoritesBarVisible {
+                    FavoritesBarView()
+                }
                 Divider()
                 if !tab.searchText.isEmpty {
                     SearchScopeBar(tab: tab)

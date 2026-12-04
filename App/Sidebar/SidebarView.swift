@@ -70,32 +70,25 @@ struct SidebarView: View {
         Button {
             open(vol.url)
         } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Image(systemName: vol.symbol).foregroundStyle(.secondary).frame(width: 18)
-                    Text(vol.name).lineLimit(1)
-                    Spacer(minLength: 4)
-                    if vol.isEjectable {
-                        Button {
-                            app.volumes.eject(vol)
-                        } label: {
-                            Image(systemName: "eject.fill").font(.system(size: 10))
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Eject “\(vol.name)”")
-                        .accessibilityLabel("Eject \(vol.name)")
-                    }
-                }
+            HStack(spacing: 6) {
+                Image(systemName: vol.symbol).foregroundStyle(.secondary).frame(width: 18)
+                Text(vol.name).lineLimit(1)
+                Spacer(minLength: 4)
                 if let used = vol.usedFraction, let available = vol.available, let total = vol.total {
-                    ProgressView(value: used)
-                        .progressViewStyle(.linear)
-                        .controlSize(.mini)
-                        .tint(used > 0.9 ? .orange : .secondary)
-                        .padding(.leading, 24)
-                    Text("\(Format.size(available)) free of \(Format.size(total))")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                        .padding(.leading, 24)
+                    UsagePie(fraction: used)
+                        .frame(width: 12, height: 12)
+                        .help("\(Format.size(available)) free of \(Format.size(total))")
+                        .accessibilityLabel("\(Format.size(available)) free of \(Format.size(total))")
+                }
+                if vol.isEjectable {
+                    Button {
+                        app.volumes.eject(vol)
+                    } label: {
+                        Image(systemName: "eject.fill").font(.system(size: 10))
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Eject “\(vol.name)”")
+                    .accessibilityLabel("Eject \(vol.name)")
                 }
             }
             .padding(.vertical, 2)
@@ -153,5 +146,35 @@ struct SidebarView: View {
                 }
             }
         }
+    }
+}
+
+/// Small pie showing how full a volume is; turns orange above 90%.
+struct UsagePie: View {
+    let fraction: Double
+
+    var body: some View {
+        let f = min(max(fraction, 0), 1)
+        let color: Color = f > 0.9 ? .orange : .secondary
+        ZStack {
+            Circle().stroke(color.opacity(0.6), lineWidth: 1)
+            PieSlice(fraction: f).fill(color)
+        }
+    }
+}
+
+private nonisolated struct PieSlice: Shape {
+    let fraction: Double
+
+    func path(in rect: CGRect) -> Path {
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let radius = min(rect.width, rect.height) / 2
+        var p = Path()
+        guard fraction > 0 else { return p }
+        p.move(to: center)
+        p.addArc(center: center, radius: radius, startAngle: .degrees(-90),
+                 endAngle: .degrees(-90 + 360 * fraction), clockwise: false)
+        p.closeSubpath()
+        return p
     }
 }

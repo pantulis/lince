@@ -46,6 +46,8 @@ struct LinceCommands: Commands {
                 .disabled(!listFocused)
             Button("Add to Sidebar") { app.addSelectionToSidebar() }
                 .keyboardShortcut("t", modifiers: [.command, .control])
+            Button("Add to Favorites Bar") { app.addSelectionToFavoritesBar() }
+                .keyboardShortcut("b", modifiers: [.command, .option])
             Divider()
             Button("Move to Trash") { app.trashSelection() }
                 .keyboardShortcut(.delete)
@@ -90,6 +92,9 @@ struct LinceCommands: Commands {
             Divider()
             Toggle("Show Sidebar", isOn: Binding(get: { app.prefs.sidebarVisible }, set: { app.prefs.sidebarVisible = $0 }))
                 .keyboardShortcut("s", modifiers: [.command, .control])
+            Toggle("Show Favorites Bar", isOn: Binding(get: { app.prefs.favoritesBarVisible },
+                                                       set: { app.prefs.favoritesBarVisible = $0 }))
+                .keyboardShortcut("b", modifiers: [.command, .shift])
             Toggle("Show Inspector", isOn: Binding(get: { app.prefs.inspectorVisible }, set: { app.prefs.inspectorVisible = $0 }))
                 .keyboardShortcut("p", modifiers: [.command, .shift])
             Divider()

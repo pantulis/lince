@@ -46,6 +46,7 @@ final class NameCellView: NSTableCellView {
 
     func configure(_ item: FileItem, showExtension: Bool, cloud: CloudStatus?) {
         representedPath = item.url.path
+        icon.contentTintColor = nil
         name.stringValue = showExtension ? item.name : item.displayName
         name.toolTip = item.name
         alphaValue = item.isHidden ? 0.5 : 1
@@ -67,6 +68,19 @@ final class NameCellView: NSTableCellView {
             badge.image = nil
         }
         badge.isHidden = badge.image == nil
+    }
+
+    /// The ".." row: a folder icon and two dots, opening the enclosing folder.
+    func configureParent(_ parent: URL?) {
+        representedPath = nil
+        name.stringValue = ".."
+        name.toolTip = parent.map { "Enclosing folder: \($0.path)" }
+        name.isEditable = false
+        alphaValue = 1
+        icon.image = NSImage(systemSymbolName: "arrow.turn.left.up", accessibilityDescription: "Enclosing folder")
+        icon.contentTintColor = .secondaryLabelColor
+        badge.image = nil
+        badge.isHidden = true
     }
 }
 

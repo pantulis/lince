@@ -52,19 +52,21 @@ final class Preferences {
     var visibleColumns: Set<Column> { didSet { saveCodable(Array(visibleColumns), "visibleColumns") } }
     var inspectorVisible: Bool { didSet { defaults.set(inspectorVisible, forKey: "inspectorVisible") } }
     var sidebarVisible: Bool { didSet { defaults.set(sidebarVisible, forKey: "sidebarVisible") } }
+    var favoritesBarVisible: Bool { didSet { defaults.set(favoritesBarVisible, forKey: "favoritesBarVisible") } }
     var sidebarWidth: Double { didSet { defaults.set(sidebarWidth, forKey: "sidebarWidth") } }
     var inspectorWidth: Double { didSet { defaults.set(inspectorWidth, forKey: "inspectorWidth") } }
 
     init() {
         defaults.register(defaults: [
             "showHidden": false, "showExtensions": true, "calculateFolderSizes": true,
-            "inspectorVisible": true, "sidebarVisible": true, "sidebarWidth": 220.0, "inspectorWidth": 300.0,
+            "inspectorVisible": true, "sidebarVisible": true, "favoritesBarVisible": true, "sidebarWidth": 220.0, "inspectorWidth": 300.0,
         ])
         showHidden = defaults.bool(forKey: "showHidden")
         showExtensions = defaults.bool(forKey: "showExtensions")
         calculateFolderSizes = defaults.bool(forKey: "calculateFolderSizes")
         inspectorVisible = defaults.bool(forKey: "inspectorVisible")
         sidebarVisible = defaults.bool(forKey: "sidebarVisible")
+        favoritesBarVisible = defaults.bool(forKey: "favoritesBarVisible")
         sidebarWidth = defaults.double(forKey: "sidebarWidth")
         inspectorWidth = defaults.double(forKey: "inspectorWidth")
         sortOrder = Self.loadCodable(FileSortOrder.self, "sortOrder", defaults) ?? FileSortOrder()

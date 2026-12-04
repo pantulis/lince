@@ -9,6 +9,7 @@ final class AppModel {
 
     let prefs = Preferences()
     let favorites = FavoritesStore()
+    let favoritesBar = FavoritesBarStore()
     let volumes = VolumeMonitor()
     let sizer = FolderSizer()
     @ObservationIgnored let undoManager = UndoManager()
