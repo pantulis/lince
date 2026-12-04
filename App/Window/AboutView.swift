@@ -5,6 +5,7 @@ import SwiftUI
 struct AboutView: View {
     private let info = Bundle.main.infoDictionary ?? [:]
     @State private var copied = false
+    @Environment(\.openWindow) private var openWindow
 
     private var version: String { info["CFBundleShortVersionString"] as? String ?? "?" }
     private var build: String { info["CFBundleVersion"] as? String ?? "?" }
@@ -55,6 +56,7 @@ struct AboutView: View {
 
             HStack(spacing: 12) {
                 Button(copied ? "Copied" : "Copy Version Info") { copyInfo() }
+                Button("Acknowledgements") { openWindow(id: "acknowledgements") }
                 Link("Source on GitHub", destination: URL(string: "https://github.com/pantulis/lince")!)
             }
             .controlSize(.small)

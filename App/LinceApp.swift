@@ -23,6 +23,13 @@ struct LinceApp: App {
         .restorationBehavior(.disabled)
         .commandsRemoved()
 
+        Window("Acknowledgements", id: "acknowledgements") {
+            AcknowledgementsView()
+        }
+        .defaultSize(width: 860, height: 620)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
+
         Settings {
             SettingsView()
                 .environment(app)
@@ -56,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// (and `LINCE_SNAPSHOT_QUIT=1` quits afterwards). `LINCE_OPEN=/path` opens that folder first.
 extension Notification.Name {
     static let debugOpenBarFolder = Notification.Name("LinceDebugOpenBarFolder")
+    static let debugOpenWindow = Notification.Name("LinceDebugOpenWindow")
 }
 
 enum DebugSnapshot {
@@ -92,6 +100,7 @@ enum DebugSnapshot {
             case "newTab": if parts.count > 1 { app.newTab(at: URL(fileURLWithPath: parts[1]), select: false) }
             case "editLocation": app.editLocation()
             case "cliInstaller": app.showCLIInstaller = true
+            case "window": if parts.count > 1 { NotificationCenter.default.post(name: .debugOpenWindow, object: parts[1]) }
             case "barFolder", "barSubfolder":
                 // barFolder=N opens the Nth bar entry's panel; barSubfolder=N opens row N of the last panel.
                 if parts.count > 1, let i = Int(parts[1]) {

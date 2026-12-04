@@ -69,10 +69,24 @@ Set `LINCE_SUPPORT_DIR=/some/folder` to use a throwaway data folder (favorites, 
 
 Space on a Markdown file (`.md`, `.markdown`, …) opens Lince's own read-only preview instead of
 Quick Look. It follows the selection, reloads when the file changes, and Space or Esc closes it.
-Rendering uses [swift-markdown-engine](https://github.com/nodes-app/swift-markdown-engine)
-(Apache 2.0) with its bundled highlight.js (BSD-3-Clause) and SwiftMath (MIT) bridges; a
-distributed build must reproduce their licences.
+Rendering uses [swift-markdown-engine](https://github.com/nodes-app/swift-markdown-engine).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+Lince is MIT licensed — see [LICENSE](LICENSE).
+
+### Third-party licenses
+
+The app includes these components, under their own licenses. Their full texts ship in the app
+(**Lince › About Lince › Acknowledgements**) and in [`App/Acknowledgements`](App/Acknowledgements).
+
+| Component | License | Used for |
+|---|---|---|
+| [swift-markdown-engine](https://github.com/nodes-app/swift-markdown-engine) | Apache 2.0 | Markdown preview |
+| [highlight.js](https://highlightjs.org) (bundled by swift-markdown-engine) | BSD 3-Clause | Code highlighting in the preview |
+| [SwiftMath](https://github.com/mgriebling/SwiftMath) | MIT | LaTeX formulas in the preview |
+| iosMath (part of SwiftMath) | MIT | Math typesetting |
+| XITS, Asana, Euler, Fira, Garamond, KpMath, Lete Sans, Libertinus and Noto Sans Math fonts (bundled by SwiftMath) | SIL Open Font License 1.1 | Formula fonts |
+| Latin Modern Math and TeX Gyre Termes Math fonts (bundled by SwiftMath) | GUST Font License | Formula fonts |
+
+When a dependency is added or updated, update `App/Acknowledgements` and `AcknowledgementsView.swift`.

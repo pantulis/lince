@@ -60,6 +60,11 @@ struct MainWindowView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             app.saveSession()
         }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: .debugOpenWindow)) { note in
+            if let id = note.object as? String { openWindow(id: id) }
+        }
+        #endif
     }
 
     private var content: some View {
