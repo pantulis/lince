@@ -11,6 +11,12 @@ packages:
   MarkdownEngine:
     url: https://github.com/nodes-app/swift-markdown-engine
     minorVersion: 0.16.0
+  # Pulled in by MarkdownEngineLatex. Held at 1.7.x, as swift-markdown-engine's main branch does:
+  # SwiftMath 1.8.0 breaks its inline LaTeX layout.
+  # If this changes, update App/Acknowledgements (its bundled fonts can change between versions).
+  SwiftMath:
+    url: https://github.com/mgriebling/SwiftMath
+    minorVersion: 1.7.3
 targets:
   Lince:
     type: application
