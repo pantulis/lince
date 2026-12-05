@@ -164,7 +164,7 @@ final class FileListViewController: NSViewController {
         outline.doubleAction = #selector(doubleClicked(_:))
         outline.registerForDraggedTypes([.fileURL])
         outline.setDraggingSourceOperationMask(.every, forLocal: false)
-        outline.setDraggingSourceOperationMask([.copy, .move, .generic], forLocal: true)
+        outline.setDraggingSourceOperationMask([.copy, .move, .link, .generic], forLocal: true)
         outline.draggingDestinationFeedbackStyle = .regular
 
         scrollView.documentView = outline
@@ -808,23 +808,15 @@ extension FileListViewController: NSOutlineViewDataSource, NSOutlineViewDelegate
             guard let url = target?.item.url ?? tab?.url else { return [] }
             destination = url
         }
-        let sources = urls(from: info)
-        guard !sources.isEmpty else { return [] }
-        // Don't drop a folder into itself, or items into the folder they're already in.
-        if sources.contains(where: { destination.path == $0.path || destination.path.hasPrefix($0.path + "/") }) { return [] }
-        if sources.allSatisfy({ $0.deletingLastPathComponent().standardizedFileURL == destination.standardizedFileURL }) {
-            return []
-        }
-        return dropOperation(sources: sources, destination: destination, info: info)
+        return Self.dragOperation(dropAction(sources: urls(from: info), destination: destination, info: info))
     }
 
     func outlineView(_ outlineView: NSOutlineView, acceptDrop info: any NSDraggingInfo, item: Any?, childIndex index: Int) -> Bool {
         let parentURL = item is ParentRowItem ? tab?.url.deletingLastPathComponent() : nil
         guard let destination = parentURL ?? (item as? RowItem)?.item.url ?? tab?.url else { return false }
         let sources = urls(from: info)
-        guard !sources.isEmpty else { return false }
-        let op = dropOperation(sources: sources, destination: destination, info: info)
-        app.operations.transfer(sources, to: destination, move: op == .move)
+        guard let action = dropAction(sources: sources, destination: destination, info: info) else { return false }
+        app.operations.drop(sources, to: destination, action: action)
         return true
     }
 
@@ -832,15 +824,23 @@ extension FileListViewController: NSOutlineViewDataSource, NSOutlineViewDelegate
         (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
     }
 
-    /// Finder semantics: ⌥ copies, ⌘ moves, otherwise move on the same volume and copy across volumes.
-    func dropOperation(sources: [URL], destination: URL, info: any NSDraggingInfo) -> NSDragOperation {
-        let flags = NSEvent.modifierFlags
-        if flags.contains(.option) { return .copy }
-        if flags.contains(.command) { return .move }
+    /// Finder's rules (see `DropPolicy`), limited to what the drag source allows.
+    func dropAction(sources: [URL], destination: URL, info: any NSDraggingInfo) -> DropAction? {
         let mask = info.draggingSourceOperationMask
-        let sameVolume = OperationCenter.laneKey(sources[0]) == OperationCenter.laneKey(destination)
-        if sameVolume, mask.contains(.move) || mask.contains(.generic) { return .move }
-        return mask.contains(.copy) ? .copy : .move
+        var allowed: Set<DropAction> = []
+        if mask.contains(.move) || mask.contains(.generic) { allowed.insert(.move) }
+        if mask.contains(.copy) { allowed.insert(.copy) }
+        if mask.contains(.link) { allowed.insert(.alias) }
+        return FileDrag.action(sources, to: destination, allowed: allowed)
+    }
+
+    static func dragOperation(_ action: DropAction?) -> NSDragOperation {
+        switch action {
+        case .move?: .move
+        case .copy?: .copy
+        case .alias?: .link
+        case nil: []
+        }
     }
 }
 

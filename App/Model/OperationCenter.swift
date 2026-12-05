@@ -105,6 +105,28 @@ final class OperationCenter {
         }
     }
 
+    /// Carries out a drop decided by `DropPolicy`.
+    func drop(_ urls: [URL], to destination: URL, action: DropAction) {
+        switch action {
+        case .move: transfer(urls, to: destination, move: true)
+        case .copy: transfer(urls, to: destination, move: false)
+        case .alias: makeAliases(urls, in: destination)
+        }
+    }
+
+    /// Creates Finder aliases to `urls` in `folder` ("Name alias").
+    func makeAliases(_ urls: [URL], in folder: URL) {
+        guard !urls.isEmpty else { return }
+        do {
+            let created = try Aliases.make(urls, in: folder)
+            app?.refresh(directories: [folder])
+            registerUndo("Make Alias") { [weak self] in self?.trash(created, registerUndo: false) }
+            selectInActiveTab(created, ifIn: folder)
+        } catch {
+            present(error)
+        }
+    }
+
     func trash(_ urls: [URL], registerUndo: Bool = true) {
         guard !urls.isEmpty else { return }
         let job = FileJob(title: "Moving \(Self.describe(urls)) to the Trash", symbol: "trash")
@@ -359,13 +381,5 @@ final class OperationCenter {
         urls.count == 1 ? "“\(urls[0].lastPathComponent)”" : "\(urls.count) items"
     }
 
-    static func laneKey(_ url: URL) -> String {
-        var u = url
-        while true {
-            if let v = try? u.resourceValues(forKeys: [.volumeURLKey]), let vol = v.volume { return vol.path }
-            let parent = u.deletingLastPathComponent()
-            if parent == u { return "/" }
-            u = parent
-        }
-    }
+    static func laneKey(_ url: URL) -> String { DropPolicy.volumeKey(url) }
 }

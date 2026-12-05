@@ -24,6 +24,11 @@ One window, from top to bottom:
 
 The keyboard shortcuts are the same as Finder's, so Return renames, ⌘⌫ moves to the Trash and Space opens Quick Look.
 
+Drag and drop follows Finder's rules too, wherever you drop: the file list, a sidebar folder or disk, a part of
+the location bar, or a tab. Items move within a disk and are copied to another disk; hold ⌥ to copy, ⌘ to move
+or ⌥⌘ to make aliases. Rest on a tab while dragging to switch to it, and drop a folder on the empty tab bar to
+open it in a new tab.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/favorites-bar-dark.png">
   <img alt="A folder on the favorites bar opened as a menu, listing a PDF and two folders, with Open All in Tabs and New Folder Inside…" src="docs/screenshots/favorites-bar-light.png">

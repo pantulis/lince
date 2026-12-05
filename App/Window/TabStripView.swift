@@ -5,7 +5,12 @@ import UniformTypeIdentifiers
 struct TabStripView: View {
     @Environment(AppModel.self) private var app
     @State private var hovered: UUID?
+    /// Tab being dragged over: a tab drag shows an insertion line, a file drag highlights the tab.
     @State private var dropTarget: UUID?
+    @State private var fileDropTarget: UUID?
+    @State private var spring = SpringLoader()
+
+    static let dragPrefix = "lince-tab:"
 
     var body: some View {
         HStack(spacing: 4) {
@@ -29,6 +34,8 @@ struct TabStripView: View {
         .padding(.horizontal, 8)
         .frame(height: 40)
         .background(WindowDragArea())
+        // Dropped on the strip itself (not on a tab): folders open in new tabs, a tab moves to the end.
+        .onDrop(of: [.fileURL, .plainText], delegate: StripDropDelegate(app: app))
     }
 
     private func tabButton(_ tab: TabModel) -> some View {
@@ -64,6 +71,13 @@ struct TabStripView: View {
                 .fill(selected ? Color(nsColor: .controlBackgroundColor) : (hovered == tab.id ? Color.primary.opacity(0.06) : .clear))
                 .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1, y: 0.5)
         }
+        .overlay {
+            if fileDropTarget == tab.id {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.25))
+                    .strokeBorder(Color.accentColor, lineWidth: 1.5)
+            }
+        }
         .overlay(alignment: .leading) {
             if dropTarget == tab.id {
                 Rectangle().fill(Color.accentColor).frame(width: 2)
@@ -75,14 +89,15 @@ struct TabStripView: View {
         .help(PathTitle.full(tab.url))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-        .draggable(tab.id.uuidString)
-        .dropDestination(for: String.self) { items, _ in
-            if let s = items.first, let id = UUID(uuidString: s), id != tab.id {
-                app.moveTab(id, before: tab.id)
-                return true
-            }
-            return false
-        } isTargeted: { dropTarget = $0 ? tab.id : (dropTarget == tab.id ? nil : dropTarget) }
+        .onDrag { NSItemProvider(object: (Self.dragPrefix + tab.id.uuidString) as NSString) }
+        .onDrop(of: [.fileURL, .plainText], delegate: TabDropDelegate(
+            tab: tab, app: app, spring: spring,
+            onTabTarget: { targeted in
+                if targeted { if dropTarget != tab.id { dropTarget = tab.id } } else if dropTarget == tab.id { dropTarget = nil }
+            },
+            onFileTarget: { targeted in
+                if targeted { if fileDropTarget != tab.id { fileDropTarget = tab.id } } else if fileDropTarget == tab.id { fileDropTarget = nil }
+            }))
         .contextMenu {
             Button("New Tab") { app.newTabFromCurrent() }
             Button("Close Tab") { app.closeTab(tab) }
@@ -93,6 +108,92 @@ struct TabStripView: View {
             Divider()
             Button("Copy Path") { app.copyPaths([tab.url]) }
         }
+    }
+}
+
+/// The tab id in a tab drag (a tab dragged within the strip), if that's what is being dragged.
+@MainActor
+private func draggedTabID() -> UUID? {
+    guard let text = NSPasteboard(name: .drag).string(forType: .string),
+          text.hasPrefix(TabStripView.dragPrefix) else { return nil }
+    return UUID(uuidString: String(text.dropFirst(TabStripView.dragPrefix.count)))
+}
+
+/// A tab as a drop target. Files go into the tab's folder (Finder's move/copy/alias rules), and
+/// resting on the tab during the drag switches to it, so you can drop into a subfolder.
+/// A dragged tab is moved before this one.
+private struct TabDropDelegate: DropDelegate {
+    let tab: TabModel
+    let app: AppModel
+    let spring: SpringLoader
+    let onTabTarget: (Bool) -> Void
+    let onFileTarget: (Bool) -> Void
+
+    func validateDrop(info: DropInfo) -> Bool {
+        info.hasItemsConforming(to: [.fileURL]) || info.hasItemsConforming(to: [.plainText])
+    }
+
+    func dropEntered(info: DropInfo) { _ = dropUpdated(info: info) }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        if let id = draggedTabID() {
+            onTabTarget(id != tab.id)
+            return DropProposal(operation: id != tab.id ? .move : .forbidden)
+        }
+        let urls = FileDrag.urls()
+        guard !urls.isEmpty else { return DropProposal(operation: .forbidden) }
+        if app.activeTab?.id != tab.id {
+            let tab = tab, app = app
+            spring.arm(tab.id) { app.selectedTabID = tab.id }
+        }
+        let action = FileDrag.action(urls, to: tab.url)
+        onFileTarget(action != nil)
+        return FileDrag.proposal(action)
+    }
+
+    func dropExited(info: DropInfo) {
+        spring.cancel(tab.id)
+        onTabTarget(false)
+        onFileTarget(false)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        dropExited(info: info)
+        if let id = draggedTabID() {
+            guard id != tab.id else { return false }
+            app.moveTab(id, before: tab.id)
+            return true
+        }
+        let urls = FileDrag.urls()
+        guard let action = FileDrag.action(urls, to: tab.url) else { return false }
+        app.operations.drop(urls, to: tab.url, action: action)
+        return true
+    }
+}
+
+/// The tab strip outside the tabs: dropped folders open in new tabs (a file opens its folder with
+/// the file selected), and a dragged tab moves to the end.
+private struct StripDropDelegate: DropDelegate {
+    let app: AppModel
+
+    func validateDrop(info: DropInfo) -> Bool {
+        info.hasItemsConforming(to: [.fileURL]) || info.hasItemsConforming(to: [.plainText])
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        if draggedTabID() != nil { return DropProposal(operation: .move) }
+        return DropProposal(operation: FileDrag.urls().isEmpty ? .forbidden : .copy)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        if let id = draggedTabID() {
+            app.moveTab(id, before: nil)
+            return true
+        }
+        let urls = FileDrag.urls()
+        guard !urls.isEmpty else { return false }
+        app.open(urls)
+        return true
     }
 }
 

@@ -74,11 +74,17 @@ struct LocationBarView: View {
                 }
                 .buttonStyle(.plain)
                 .help(PathTitle.full(crumb.url))
-                .dropDestination(for: URL.self) { urls, _ in
-                    let move = !NSEvent.modifierFlags.contains(.option)
-                    app.operations.transfer(urls, to: crumb.url, move: move)
-                    return true
-                } isTargeted: { dropTarget = $0 ? crumb.url : (dropTarget == crumb.url ? nil : dropTarget) }
+                // Drag a crumb like Finder's path bar: to the favorites bar or sidebar to bookmark it,
+                // to the empty tab bar to open it in a new tab, or onto a folder or tab to file it there
+                // (Finder's move/copy rules apply, and dropping it into itself is refused).
+                .onDrag { NSItemProvider(object: crumb.url as NSURL) }
+                .onDrop(of: [.fileURL], delegate: FolderDropDelegate(destination: crumb.url, operations: app.operations) { targeted in
+                    if targeted {
+                        if dropTarget != crumb.url { dropTarget = crumb.url }
+                    } else if dropTarget == crumb.url {
+                        dropTarget = nil
+                    }
+                })
             }
             // Clicking empty space starts editing.
             Color.clear

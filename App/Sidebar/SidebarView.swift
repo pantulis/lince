@@ -54,9 +54,9 @@ struct SidebarView: View {
         .buttonStyle(.plain)
         .fontWeight(isCurrent(url) ? .semibold : .regular)
         .listRowBackground(rowBackground(id: fav.id.uuidString, current: isCurrent(url)))
-        .dropDestination(for: URL.self) { urls, _ in
-            drop(urls, on: url)
-        } isTargeted: { dropTarget = $0 ? fav.id.uuidString : (dropTarget == fav.id.uuidString ? nil : dropTarget) }
+        .onDrop(of: [.fileURL], delegate: FolderDropDelegate(destination: url, operations: app.operations) {
+            setDropTarget(fav.id.uuidString, $0)
+        })
         .contextMenu {
             Button("Open in New Tab") { app.newTab(at: url, after: app.activeTab) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
@@ -97,9 +97,9 @@ struct SidebarView: View {
         }
         .buttonStyle(.plain)
         .listRowBackground(rowBackground(id: vol.id, current: isCurrent(vol.url)))
-        .dropDestination(for: URL.self) { urls, _ in
-            drop(urls, on: vol.url)
-        } isTargeted: { dropTarget = $0 ? vol.id : (dropTarget == vol.id ? nil : dropTarget) }
+        .onDrop(of: [.fileURL], delegate: FolderDropDelegate(destination: vol.url, operations: app.operations) {
+            setDropTarget(vol.id, $0)
+        })
         .contextMenu {
             Button("Open in New Tab") { app.newTab(at: vol.url, after: app.activeTab) }
             if vol.isEjectable { Button("Eject “\(vol.name)”") { app.volumes.eject(vol) } }
@@ -125,13 +125,12 @@ struct SidebarView: View {
         }
     }
 
-    private func drop(_ urls: [URL], on destination: URL) -> Bool {
-        guard !urls.isEmpty else { return false }
-        let flags = NSEvent.modifierFlags
-        let sameVolume = OperationCenter.laneKey(urls[0]) == OperationCenter.laneKey(destination)
-        let move = flags.contains(.command) || (!flags.contains(.option) && sameVolume)
-        app.operations.transfer(urls, to: destination, move: move)
-        return true
+    private func setDropTarget(_ id: String, _ targeted: Bool) {
+        if targeted {
+            if dropTarget != id { dropTarget = id }
+        } else if dropTarget == id {
+            dropTarget = nil
+        }
     }
 
     private func addFavorites(from providers: [NSItemProvider], at index: Int) {
