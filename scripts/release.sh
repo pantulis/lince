@@ -13,10 +13,13 @@
 #   scripts/release.sh --local      Build and publish from this Mac. The release then has no
 #                                   build provenance, so "gh attestation verify" fails for it.
 #                                   Only for when the workflow can't run.
-#   --notes FILE                    Markdown release notes (default: generated from commits).
+#   --notes FILE                    Markdown release notes, instead of the version's section
+#                                   of CHANGELOG.md.
 #
 # The version is MARKETING_VERSION in project.yml; the build number (what Sparkle compares)
-# is the commit count. Bump MARKETING_VERSION and commit before releasing.
+# is the commit count. Before releasing, bump MARKETING_VERSION and give the version a section
+# in CHANGELOG.md ("## [0.2.0] - date"), and commit. That section becomes the release notes on
+# GitHub and in Sparkle's update window.
 #
 # Signing and notarizing need the Developer ID Application certificate in a keychain, plus:
 #   - notarization: NOTARY_KEY_FILE and NOTARY_KEY_ID (an App Store Connect API key), plus
@@ -42,7 +45,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 if [ -z "$MODE" ]; then
-    sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 fi
 
@@ -81,6 +84,21 @@ ARCHIVE="$OUT/Lince.xcarchive"
 APP="$OUT/export/Lince.app"
 DMG="$OUT/updates/Lince-$VERSION.dmg"
 APPCAST="$OUT/updates/appcast.xml"
+# Release notes. Named like the disk image so generate_appcast puts them in the appcast.
+NOTES_FILE="$OUT/updates/Lince-$VERSION.md"
+
+# Prints the body of a version's section of CHANGELOG.md, with relative links made absolute so
+# they work on GitHub's release page and in the update window.
+changelog_section() {
+    [ -f CHANGELOG.md ] || return 0
+    awk -v v="$1" '
+        /^## / { if (found) exit; if (index($0, "## [" v "]") == 1 || index($0, "## " v " ") == 1) { found = 1; next } }
+        /^\[[^]]+\]: / { if (found) exit }
+        found { print }
+    ' CHANGELOG.md \
+        | sed -e '/./,$!d' | sed -e ':a' -e '/^\n*$/{$d;N;ba' -e '}' \
+        | perl -pe "s{\]\((?!https?://|#|mailto:)([^)]+)\)}{](https://github.com/$REPO/blob/$TAG/\$1)}g"
+}
 
 # Hands the file paths to the workflow's later steps.
 outputs() {
@@ -92,12 +110,18 @@ outputs() {
 publish() {
     step "Publish $TAG on GitHub"
     [ -f "$DMG" ] && [ -f "$APPCAST" ] || fail "nothing to publish in $OUT; run --build first"
-    local notes_args=(--generate-notes) tag_args=(--target "$COMMIT")
-    [ -n "$NOTES" ] && notes_args=(--notes-file "$NOTES")
+    [ -s "$NOTES_FILE" ] || fail "no release notes at $NOTES_FILE"
+    # On GitHub, the notes end with how to check the download.
+    local github_notes="$OUT/github-notes.md" tag_args=(--target "$COMMIT")
+    {
+        cat "$NOTES_FILE"
+        printf '\n---\n\nVerify that this disk image was built from this repository by the [release workflow](https://github.com/%s/blob/%s/.github/workflows/release.yml):\n\n```sh\ngh attestation verify %s --repo %s\n```\n' \
+            "$REPO" "$TAG" "$(basename "$DMG")" "$REPO"
+    } > "$github_notes"
     # The workflow runs on a pushed tag; a --local release creates the tag.
     [ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ] && tag_args=(--verify-tag)
     gh release create "$TAG" --repo "$REPO" "${tag_args[@]}" --title "Lince $VERSION" \
-        "${notes_args[@]}" "$DMG" "$APPCAST"
+        --notes-file "$github_notes" "$DMG" "$APPCAST"
 
     step "Check the published feed"
     sleep 3
@@ -136,12 +160,23 @@ case "$MODE" in
         echo "warning: a release published from this Mac has no build provenance attestation"
         ;;
 esac
+if [ -n "$NOTES" ]; then
+    RELEASE_NOTES=$(cat "$NOTES")
+else
+    RELEASE_NOTES=$(changelog_section "$VERSION")
+fi
+if [ -z "$(tr -d '[:space:]' <<<"$RELEASE_NOTES")" ]; then
+    [ "$MODE" = dry-run ] && echo "warning: CHANGELOG.md has no section for $VERSION (allowed in a dry run)" \
+        || fail "CHANGELOG.md has no section for $VERSION; add \"## [$VERSION] - $(date +%Y-%m-%d)\" with its notes, or pass --notes FILE"
+    RELEASE_NOTES="Lince $VERSION"
+fi
 NOTARIZE=true
 [ "$MODE" = dry-run ] && NOTARIZE=false
 
 # ---------------------------------------------------------------- build
 rm -rf "$OUT"
 mkdir -p "$OUT/updates"
+printf '%s\n' "$RELEASE_NOTES" > "$NOTES_FILE"
 
 step "Archive"
 xcodegen generate --quiet
@@ -219,12 +254,14 @@ step "Write appcast"
 "$ROOT/build/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast" \
     ${SPARKLE_AUTH[@]+"${SPARKLE_AUTH[@]}"} \
     --download-url-prefix "https://github.com/$REPO/releases/download/$TAG/" \
-    --full-release-notes-url "https://github.com/$REPO/releases/tag/$TAG" \
+    --embed-release-notes \
+    --full-release-notes-url "https://github.com/$REPO/blob/main/CHANGELOG.md" \
     --link "https://github.com/$REPO" \
     -o "$APPCAST" \
     "$OUT/updates"
 grep -q 'sparkle:edSignature=' "$APPCAST" || fail "appcast has no EdDSA signature"
 grep -q "<sparkle:version>$BUILD</sparkle:version>" "$APPCAST" || fail "appcast doesn't list build $BUILD"
+grep -q '<description' "$APPCAST" || fail "appcast has no release notes"
 
 step "SHA-256"
 (cd "$OUT/updates" && shasum -a 256 "$(basename "$DMG")" "$(basename "$APPCAST")")

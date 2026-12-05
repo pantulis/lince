@@ -8,7 +8,15 @@ can check that a download was built by that workflow from this repository's sour
 
 ## Making a release
 
-1. Bump `MARKETING_VERSION` in `project.yml`, commit and push to `main`.
+1. In [`CHANGELOG.md`](../CHANGELOG.md), rename `## [Unreleased]` to the new version and
+   date, for example `## [0.2.0] - 2027-01-15`, and start a new empty `## [Unreleased]`
+   above it. Update the links at the bottom. Bump `MARKETING_VERSION` in `project.yml` to the
+   same version. Commit and push to `main`.
+
+   That section becomes the release notes, both on GitHub (with a note on how to verify the
+   download) and in the update window, where **Version History** opens the whole changelog.
+   The release stops before building if the version has no section. Write it for people who
+   use Lince: what they can do now, and what's fixed.
 2. Tag that commit with the same version and push the tag:
    ```sh
    git tag v0.2.0
@@ -19,7 +27,8 @@ can check that a download was built by that workflow from this repository's sour
    publishes the release with `Lince-<version>.dmg` and `appcast.xml`.
 
 To test the build on your Mac first, run `scripts/release.sh --dry-run`. It builds, signs and
-writes the appcast without notarizing or publishing.
+writes the appcast without notarizing or publishing. The notes it will use are in
+`build/release/<version>/updates/Lince-<version>.md`.
 
 If GitHub Actions is unavailable, `scripts/release.sh --local` releases from your Mac using
 the keychain profile `lince-notary` and the Sparkle key in your login keychain. That release

@@ -57,7 +57,8 @@ struct AboutView: View {
             HStack(spacing: 12) {
                 Button(copied ? "Copied" : "Copy Version Info") { copyInfo() }
                 Button("Acknowledgements") { openWindow(id: "acknowledgements") }
-                Link("Source on GitHub", destination: URL(string: "https://github.com/pantulis/lince")!)
+                Link("Changelog", destination: URL(string: "https://github.com/pantulis/lince/releases")!)
+                    .help("Release notes for every version, on GitHub")
             }
             .controlSize(.small)
             .padding(.top, 18)
