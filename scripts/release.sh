@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds, notarizes and publishes a Lince release on GitHub as a .dmg, with the Sparkle appcast.
+# Builds, notarizes (app and disk image) and publishes a Lince release on GitHub as a .dmg, with the Sparkle appcast.
 #
 #   scripts/release.sh [--notes FILE] [--dry-run]
 #
@@ -29,6 +29,18 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+
+# Submits a file to Apple's notary service and waits; prints the log and stops if it's rejected.
+notarize() {
+    local result id
+    result=$(xcrun notarytool submit "$1" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1) || true
+    echo "$result"
+    if ! grep -q 'status: Accepted' <<<"$result"; then
+        id=$(awk '/^ +id:/ {print $2; exit}' <<<"$result")
+        [ -n "$id" ] && xcrun notarytool log "$id" --keychain-profile "$NOTARY_PROFILE" || true
+        fail "notarization of $(basename "$1") wasn't accepted"
+    fi
+}
 
 step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 fail() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -87,6 +99,22 @@ done < <(find "$APP" \( -name "*.app" -o -name "*.xpc" -o -name "*.framework" -o
 [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")" = "$BUILD" ] \
     || fail "build number in the app isn't $BUILD"
 
+# ---------------------------------------------------------------- notarize the app
+# The app carries its own stapled ticket, so it opens without an online check even once
+# it's been copied out of the disk image.
+if $DRY_RUN; then
+    step "Skipping app notarization (dry run)"
+else
+    step "Notarize the app (this usually takes a few minutes)"
+    ditto -c -k --keepParent "$APP" "$OUT/Lince-notarize.zip"
+    notarize "$OUT/Lince-notarize.zip"
+    rm -f "$OUT/Lince-notarize.zip"
+    xcrun stapler staple "$APP"
+    xcrun stapler validate "$APP" || fail "notarization ticket isn't stapled to the app"
+    spctl -a -t exec -vv "$APP" 2>&1 | grep -q 'source=Notarized Developer ID' \
+        || fail "Gatekeeper doesn't accept the app"
+fi
+
 # ---------------------------------------------------------------- disk image
 # The same .dmg serves people downloading from GitHub (drag Lince to Applications) and Sparkle,
 # which installs updates straight from disk images.
@@ -104,19 +132,13 @@ fi
 codesign --sign "Developer ID Application" --timestamp "$DMG"
 codesign --verify --strict "$DMG" || fail "disk image signature check failed"
 
-# ---------------------------------------------------------------- notarize
-# Notarizing the disk image also notarizes the app inside it; the ticket is stapled to the image.
+# ---------------------------------------------------------------- notarize the disk image
+# The disk image gets its own ticket too, so Gatekeeper accepts it when it's opened.
 if $DRY_RUN; then
-    step "Skipping notarization (dry run)"
+    step "Skipping disk image notarization (dry run)"
 else
-    step "Notarize (this usually takes a few minutes)"
-    result=$(xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1) || true
-    echo "$result"
-    if ! grep -q 'status: Accepted' <<<"$result"; then
-        id=$(awk '/^ +id:/ {print $2; exit}' <<<"$result")
-        [ -n "$id" ] && xcrun notarytool log "$id" --keychain-profile "$NOTARY_PROFILE" || true
-        fail "notarization wasn't accepted"
-    fi
+    step "Notarize the disk image"
+    notarize "$DMG"
     xcrun stapler staple "$DMG"
     xcrun stapler validate "$DMG" || fail "notarization ticket isn't stapled"
     spctl -a -t open --context context:primary-signature -vv "$DMG" 2>&1 | grep -q 'source=Notarized Developer ID' \
