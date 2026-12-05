@@ -100,6 +100,9 @@ enum DebugSnapshot {
             case "spotlight": if parts.count > 1 { app.activeTab?.searchText = parts[1]; app.activeTab?.searchScope = .subfolders }
             case "newTab": if parts.count > 1 { app.newTab(at: URL(fileURLWithPath: parts[1]), select: false) }
             case "editLocation": app.editLocation()
+            case "inspector": app.showInspector()
+            case "preview":
+                if let url = app.activeList?.selectedURLs.first, MarkdownPreview.isMarkdown(url) { MarkdownPreview.shared.show(url) }
             case "cliInstaller": app.showCLIInstaller = true
             case "window": if parts.count > 1 { NotificationCenter.default.post(name: .debugOpenWindow, object: parts[1]) }
             case "barFolder", "barSubfolder":

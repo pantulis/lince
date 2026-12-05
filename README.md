@@ -3,6 +3,45 @@
 *Lince* (Spanish: lynx) is a fast, native macOS file manager: a "Better Finder".
 See [docs/SPEC.md](docs/SPEC.md) and [docs/DESIGN.md](docs/DESIGN.md).
 
+## A quick tour
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
+  <img alt="The Lince window: tabs at the top, a breadcrumb location bar, the favorites bar, the sidebar on the left, a file list with an expanded folder in the middle, and the inspector with an image preview on the right" src="docs/screenshots/overview-light.png">
+</picture>
+
+One window, from top to bottom:
+
+- **Tabs.** ⌘T opens a tab and ⌘W closes it. Each tab keeps its own back/forward history (⌘[ / ⌘]), and Lince reopens your tabs where you left them.
+- **Location bar.** Click any part of the path to go there, or press ⌘L to type a path, with Tab completion.
+- **Favorites bar.** Your own shortcuts to folders and files. More on it below.
+- **Sidebar.** Favorite folders, plus your disks with their free space and an eject button.
+- **File list.** Click the arrow next to a folder, or press →, to expand it in place. Folder sizes are calculated in the background. ⇧⌘. shows hidden files.
+- **Inspector.** A preview and the details of the selection. ⌘I shows it and ⇧⌘P shows or hides it.
+
+The keyboard shortcuts are the same as Finder's, so Return renames, ⌘⌫ moves to the Trash and Space opens Quick Look.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/favorites-bar-dark.png">
+  <img alt="A folder on the favorites bar opened as a menu, listing a PDF and two folders, with Open All in Tabs and New Folder Inside…" src="docs/screenshots/favorites-bar-light.png">
+</picture>
+
+**Favorites bar.** Entries on the bar open a folder or file in one click. Group entries into folders on the bar: a folder opens as a menu, and **Open All in Tabs** opens everything in it at once.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/filter-dark.png">
+  <img alt="The Downloads folder filtered by &quot;pdf&quot;, showing two PDF files and the search scope buttons" src="docs/screenshots/filter-light.png">
+</picture>
+
+**Filter and search.** Press ⌘F and type to filter the current folder as you type. Switch the scope to search the folder and its subfolders, or the whole Mac, with Spotlight. Esc returns to the folder.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/markdown-preview-dark.png">
+  <img alt="A README.md file shown in Lince's Markdown preview, with headings, a code block, a table, a checklist and a formula" src="docs/screenshots/markdown-preview-light.png">
+</picture>
+
+**Markdown preview.** Press Space on a Markdown file to read it rendered, with tables, checklists, code and formulas. See [Markdown preview](#markdown-preview) below.
+
 ## Requirements
 
 - macOS 26 Tahoe or later

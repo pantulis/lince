@@ -60,6 +60,12 @@ final class VolumeMonitor {
             )
         }
         .sorted { ($0.isInternal ? 0 : 1, $0.name) < ($1.isInternal ? 0 : 1, $1.name) }
+        #if DEBUG
+        // Screenshots: LINCE_VOLUMES="Macintosh HD|Demo" lists only those volumes.
+        if let only = ProcessInfo.processInfo.environment["LINCE_VOLUMES"]?.split(separator: "|").map(String.init) {
+            volumes = volumes.filter { only.contains($0.name) }
+        }
+        #endif
     }
 
     func eject(_ volume: Volume) {

@@ -167,7 +167,11 @@ enum MetadataLoader {
             rows.append(MetadataRow(label: "Tags", value: tags.joined(separator: ", ")))
         }
         if let attrs = try? FileManager.default.attributesOfItem(atPath: item.url.path) {
-            let owner = attrs[.ownerAccountName] as? String ?? "?"
+            var owner = attrs[.ownerAccountName] as? String ?? "?"
+            #if DEBUG
+            // Screenshots: LINCE_OWNER shows a placeholder instead of the real account name.
+            if let placeholder = ProcessInfo.processInfo.environment["LINCE_OWNER"] { owner = placeholder }
+            #endif
             let perms = (attrs[.posixPermissions] as? NSNumber).map { String($0.intValue, radix: 8) } ?? "?"
             rows.append(MetadataRow(label: "Permissions", value: "\(owner) · \(perms)"))
         }
