@@ -238,7 +238,9 @@ struct BarItemMenu: View {
             }
         }
         Divider()
-        Button("Rename…") { ui.askName("Rename", node.name, confirm: "Rename") { store.rename(node.id, to: $0) } }
+        // Only the name on the bar changes; the file or folder it points to keeps its name.
+        let renameTitle = node.isFolder ? "Rename Bookmarks Folder" : "Rename Bookmark"
+        Button(renameTitle + "…") { ui.askName(renameTitle, node.name, confirm: "Rename") { store.rename(node.id, to: $0) } }
         moveToMenu
         Button("New Folder…") { ui.askName("New Folder", "") { store.newFolder(named: $0, at: .after(node.id)) } }
         Divider()
