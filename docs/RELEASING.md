@@ -1,0 +1,109 @@
+# Releasing Lince
+
+Releases are built, signed, notarized and published by the **Release** workflow
+([`.github/workflows/release.yml`](../.github/workflows/release.yml)) on a GitHub-hosted Mac.
+The workflow also attests the build provenance of the disk image and the appcast, so anyone
+can check that a download was built by that workflow from this repository's source. See
+[Verify your download](../README.md#verify-your-download).
+
+## Making a release
+
+1. Bump `MARKETING_VERSION` in `project.yml`, commit and push to `main`.
+2. Tag that commit with the same version and push the tag:
+   ```sh
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+3. In the repository's **Actions** tab, open the Release run and approve the `release`
+   environment. The job then builds, notarizes (a few minutes per submission), attests and
+   publishes the release with `Lince-<version>.dmg` and `appcast.xml`.
+
+To test the build on your Mac first, run `scripts/release.sh --dry-run`. It builds, signs and
+writes the appcast without notarizing or publishing.
+
+If GitHub Actions is unavailable, `scripts/release.sh --local` releases from your Mac using
+the keychain profile `lince-notary` and the Sparkle key in your login keychain. That release
+has no provenance attestation, so mention it in the release notes.
+
+## One-time setup
+
+The signing secrets are stored as secrets of a `release` environment. They're never written to
+the repository, and the workflow only gets them after you approve the run. Run these commands
+yourself, in your own terminal: `gh secret set` reads each value from a file or prompts for it,
+so nothing ends up in your shell history.
+
+### 1. The `release` environment
+
+Create it with you as the required reviewer, limited to version tags:
+
+```sh
+gh api -X PUT repos/pantulis/lince/environments/release --input - <<EOF
+{
+  "reviewers": [{ "type": "User", "id": $(gh api users/pantulis -q .id) }],
+  "deployment_branch_policy": { "protected_branches": false, "custom_branch_policies": true }
+}
+EOF
+gh api -X POST repos/pantulis/lince/environments/release/deployment-branch-policies \
+  -f name='v*' -f type=tag
+```
+
+### 2. Developer ID certificate
+
+In Keychain Access, find **Developer ID Application: Juan Lupion (33FY7WN3VV)** under
+*My Certificates*, right-click it, choose **Export…** and save it as a `.p12` with a strong
+password. Then:
+
+```sh
+base64 -i ~/Desktop/DeveloperID.p12 | gh secret set DEVELOPER_ID_P12 --env release --repo pantulis/lince
+gh secret set DEVELOPER_ID_P12_PASSWORD --env release --repo pantulis/lince   # prompts for the password
+rm ~/Desktop/DeveloperID.p12
+```
+
+### 3. Notarization API key
+
+Notarization in CI uses an App Store Connect API key rather than your Apple ID. Open
+[App Store Connect › Users and Access › Integrations](https://appstoreconnect.apple.com/access/integrations/api)
+and choose **App Store Connect API** in the sidebar. Either kind of key works:
+
+- **Team Keys** (needs the Account Holder or an Admin): if you only see **Request Access**,
+  the Account Holder has to request it and accept the terms first. Create a key with the
+  **Developer** role. Note its **Key ID** and the **Issuer ID** shown above the list.
+- **Individual Keys**: generate your own key. It has a **Key ID** but no Issuer ID.
+
+Download the `.p8` file (it can only be downloaded once). Then:
+
+```sh
+gh secret set NOTARY_API_KEY --env release --repo pantulis/lince < ~/Downloads/AuthKey_XXXXXXXXXX.p8
+gh secret set NOTARY_KEY_ID --env release --repo pantulis/lince       # prompts: the Key ID
+gh secret set NOTARY_ISSUER_ID --env release --repo pantulis/lince    # Team keys only: the Issuer ID
+```
+
+Keep the `.p8` somewhere safe (for example your password manager) and delete the download.
+
+### 4. Sparkle signing key
+
+The appcast is signed with the same EdDSA key whose public half is `SUPublicEDKey` in
+`project.yml`. Use the backup you exported with `generate_keys -x`:
+
+```sh
+gh secret set SPARKLE_ED_PRIVATE_KEY --env release --repo pantulis/lince < ~/sparkle-lince-private-key.txt
+```
+
+### Check
+
+```sh
+gh secret list --env release --repo pantulis/lince
+```
+
+should list `DEVELOPER_ID_P12`, `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_API_KEY`,
+`NOTARY_KEY_ID`, `NOTARY_ISSUER_ID` (Team keys only) and `SPARKLE_ED_PRIVATE_KEY`.
+
+## What the attestation does and doesn't prove
+
+`gh attestation verify` checks a signed statement, recorded in the public Sigstore
+transparency log, that the file's SHA-256 was produced by `.github/workflows/release.yml` in
+`pantulis/lince` at a specific commit. Anyone can read that workflow and that commit's source.
+
+It moves trust from "whatever was on the maintainer's Mac" to GitHub's build machines plus
+code anyone can read. It doesn't make the build reproducible: you still trust GitHub's runners,
+the Xcode on them, and the Swift packages pinned in `Package.resolved`.

@@ -42,6 +42,37 @@ The keyboard shortcuts are the same as Finder's, so Return renames, ⌘⌫ moves
 
 **Markdown preview.** Press Space on a Markdown file to read it rendered, with tables, checklists, code and formulas. See [Markdown preview](#markdown-preview) below.
 
+## Download
+
+Get the latest `Lince-<version>.dmg` from [Releases](https://github.com/pantulis/lince/releases/latest),
+open it and drag Lince to Applications. Lince checks for updates itself (Lince › Check for Updates…).
+
+### Verify your download
+
+Release builds are made by a [GitHub Actions workflow](.github/workflows/release.yml) from the
+tagged source, not on a developer's Mac. The workflow publishes a signed
+[build provenance attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations)
+for each disk image. To check that a download was built from this repository, install the
+[GitHub CLI](https://cli.github.com) and run:
+
+```sh
+gh attestation verify ~/Downloads/Lince-0.2.0.dmg --repo pantulis/lince
+```
+
+It prints the workflow and the commit the disk image was built from, and fails for any file
+that wasn't built by this repository's release workflow. (0.1.0 was built before the workflow
+existed and has no attestation.)
+
+The app and disk image are also signed with the developer's Developer ID and notarized by Apple:
+
+```sh
+spctl -a -t open --context context:primary-signature -vv ~/Downloads/Lince-0.2.0.dmg
+# source=Notarized Developer ID, origin=Developer ID Application: Juan Lupion (33FY7WN3VV)
+```
+
+You can also build Lince yourself, as below. See [docs/RELEASING.md](docs/RELEASING.md) for
+how releases are made.
+
 ## Requirements
 
 - macOS 26 Tahoe or later
