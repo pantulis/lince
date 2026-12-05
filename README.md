@@ -1,5 +1,8 @@
 # Lince
 
+[![Release](https://github.com/pantulis/lince/actions/workflows/release.yml/badge.svg)](https://github.com/pantulis/lince/actions/workflows/release.yml)
+[![Build provenance: attested](https://img.shields.io/badge/build%20provenance-attested-2ea44f?logo=github)](https://github.com/pantulis/lince/attestations)
+
 *Lince* (Spanish: lynx) is a fast, native macOS file manager: a "Better Finder".
 See [docs/SPEC.md](docs/SPEC.md) and [docs/DESIGN.md](docs/DESIGN.md).
 
@@ -56,17 +59,18 @@ for each disk image. To check that a download was built from this repository, in
 [GitHub CLI](https://cli.github.com) and run:
 
 ```sh
-gh attestation verify ~/Downloads/Lince-0.2.0.dmg --repo pantulis/lince
+gh attestation verify ~/Downloads/Lince-0.1.1.dmg --repo pantulis/lince
 ```
 
-It prints the workflow and the commit the disk image was built from, and fails for any file
-that wasn't built by this repository's release workflow. (0.1.0 was built before the workflow
-existed and has no attestation.)
+It fails for any file that wasn't built by this repository's release workflow; add
+`--format json` to see the workflow run and the commit the disk image was built from. The
+[Attestations](https://github.com/pantulis/lince/attestations) page lists every attested
+file. (0.1.0 was built before the workflow existed and has no attestation.)
 
 The app and disk image are also signed with the developer's Developer ID and notarized by Apple:
 
 ```sh
-spctl -a -t open --context context:primary-signature -vv ~/Downloads/Lince-0.2.0.dmg
+spctl -a -t open --context context:primary-signature -vv ~/Downloads/Lince-0.1.1.dmg
 # source=Notarized Developer ID, origin=Developer ID Application: Juan Lupion (33FY7WN3VV)
 ```
 
