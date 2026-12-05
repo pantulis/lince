@@ -60,6 +60,7 @@ struct MainWindowView: View {
         }
         .onAppear {
             app.openMainWindow = { [openWindow] in openWindow(id: "main") }
+            app.openViewOptions = { [openWindow] in openWindow(id: "viewOptions") }
             app.start()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in

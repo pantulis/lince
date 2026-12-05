@@ -46,7 +46,16 @@ enum NewTabLocation: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-/// Global view settings (v1: no per-folder settings, never written to .DS_Store).
+/// Icon size in the file list (View Options).
+enum ListIconSize: String, CaseIterable, Identifiable {
+    case small, large
+    var id: String { rawValue }
+    var points: Double { self == .small ? 16 : 32 }
+    var title: String { self == .small ? "Small" : "Large" }
+}
+
+/// Global view settings, edited in View Options (⌘J) and Settings › View. They apply to every
+/// folder: there are no per-folder settings, and nothing is written to .DS_Store.
 @Observable
 final class Preferences {
     private let defaults = UserDefaults.standard
@@ -54,6 +63,13 @@ final class Preferences {
     var showHidden: Bool { didSet { defaults.set(showHidden, forKey: "showHidden") } }
     var showExtensions: Bool { didSet { defaults.set(showExtensions, forKey: "showExtensions") } }
     var calculateFolderSizes: Bool { didSet { defaults.set(calculateFolderSizes, forKey: "calculateFolderSizes") } }
+    /// File list text size in points (10–16).
+    var listTextSize: Double { didSet { defaults.set(listTextSize, forKey: "listTextSize") } }
+    var listIconSize: ListIconSize { didSet { defaults.set(listIconSize.rawValue, forKey: "listIconSize") } }
+    /// "Today at 12:21" rather than the full date for today and yesterday.
+    var relativeDates: Bool { didSet { defaults.set(relativeDates, forKey: "relativeDates") } }
+    /// Thumbnails of images and documents instead of their generic icons.
+    var iconPreviews: Bool { didSet { defaults.set(iconPreviews, forKey: "iconPreviews") } }
     var sortOrder: FileSortOrder { didSet { saveCodable(sortOrder, "sortOrder") } }
     var visibleColumns: Set<Column> { didSet { saveCodable(Array(visibleColumns), "visibleColumns") } }
     var inspectorVisible: Bool { didSet { defaults.set(inspectorVisible, forKey: "inspectorVisible") } }
@@ -80,11 +96,16 @@ final class Preferences {
     init() {
         defaults.register(defaults: [
             "showHidden": false, "showExtensions": true, "calculateFolderSizes": true,
+            "listTextSize": 13.0, "relativeDates": true, "iconPreviews": true,
             "inspectorVisible": true, "sidebarVisible": true, "favoritesBarVisible": true, "restoreTabs": true, "sidebarWidth": 220.0, "inspectorWidth": 300.0,
         ])
         showHidden = defaults.bool(forKey: "showHidden")
         showExtensions = defaults.bool(forKey: "showExtensions")
         calculateFolderSizes = defaults.bool(forKey: "calculateFolderSizes")
+        listTextSize = min(16, max(10, defaults.double(forKey: "listTextSize")))
+        listIconSize = ListIconSize(rawValue: defaults.string(forKey: "listIconSize") ?? "") ?? .small
+        relativeDates = defaults.bool(forKey: "relativeDates")
+        iconPreviews = defaults.bool(forKey: "iconPreviews")
         inspectorVisible = defaults.bool(forKey: "inspectorVisible")
         sidebarVisible = defaults.bool(forKey: "sidebarVisible")
         favoritesBarVisible = defaults.bool(forKey: "favoritesBarVisible")

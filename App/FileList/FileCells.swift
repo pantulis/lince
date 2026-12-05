@@ -1,12 +1,34 @@
 import AppKit
 import LinceCore
 
+/// How the file list looks, from View Options. Built once per change, shared by every cell.
+struct ListStyle {
+    var font: NSFont
+    var italicFont: NSFont
+    var iconSize: CGFloat
+    var rowHeight: CGFloat
+    var relativeDates: Bool
+    var iconPreviews: Bool
+
+    @MainActor
+    init(_ prefs: Preferences) {
+        font = .systemFont(ofSize: prefs.listTextSize)
+        italicFont = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
+        iconSize = prefs.listIconSize.points
+        rowHeight = ListMetrics.rowHeight(textSize: prefs.listTextSize, iconSize: prefs.listIconSize.points)
+        relativeDates = prefs.relativeDates
+        iconPreviews = prefs.iconPreviews
+    }
+}
+
 /// Name column cell: icon, editable name, iCloud status badge.
 final class NameCellView: NSTableCellView {
     let icon = NSImageView()
     let name = NSTextField(labelWithString: "")
     let badge = NSImageView()
     private var representedPath: String?
+    private var iconWidth: NSLayoutConstraint!
+    private var iconHeight: NSLayoutConstraint!
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -27,11 +49,13 @@ final class NameCellView: NSTableCellView {
         addSubview(badge)
         imageView = icon
         textField = name
+        iconWidth = icon.widthAnchor.constraint(equalToConstant: 16)
+        iconHeight = icon.heightAnchor.constraint(equalToConstant: 16)
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 16),
-            icon.heightAnchor.constraint(equalToConstant: 16),
+            iconWidth,
+            iconHeight,
             name.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 6),
             name.centerYAnchor.constraint(equalTo: centerYAnchor),
             badge.leadingAnchor.constraint(greaterThanOrEqualTo: name.trailingAnchor, constant: 4),
@@ -44,16 +68,30 @@ final class NameCellView: NSTableCellView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func configure(_ item: FileItem, showExtension: Bool, cloud: CloudStatus?) {
+    private func apply(_ style: ListStyle) {
+        if iconWidth.constant != style.iconSize {
+            iconWidth.constant = style.iconSize
+            iconHeight.constant = style.iconSize
+        }
+        if name.font != style.font { name.font = style.font }
+    }
+
+    func configure(_ item: FileItem, showExtension: Bool, cloud: CloudStatus?, style: ListStyle) {
+        apply(style)
         representedPath = item.url.path
         icon.contentTintColor = nil
         name.stringValue = showExtension ? item.name : item.displayName
         name.toolTip = item.name
         alphaValue = item.isHidden ? 0.5 : 1
         let path = item.url.path
-        icon.image = IconCache.shared.icon(for: item) { [weak self] image in
+        let update: @MainActor (NSImage) -> Void = { [weak self] image in
             guard self?.representedPath == path else { return }
             self?.icon.image = image
+        }
+        icon.image = IconCache.shared.icon(for: item, update: update)
+        if style.iconPreviews, let thumbnail = IconCache.shared.thumbnail(for: item, pointSize: style.iconSize,
+                                                                         scale: window?.backingScaleFactor ?? 2, update: update) {
+            icon.image = thumbnail
         }
         switch cloud {
         case .notDownloaded?:
@@ -71,7 +109,8 @@ final class NameCellView: NSTableCellView {
     }
 
     /// The ".." row: a folder icon and two dots, opening the enclosing folder.
-    func configureParent(_ parent: URL?) {
+    func configureParent(_ parent: URL?, style: ListStyle) {
+        apply(style)
         representedPath = nil
         name.stringValue = ".."
         name.toolTip = parent.map { "Enclosing folder: \($0.path)" }
@@ -105,11 +144,11 @@ final class TextCellView: NSTableCellView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func configure(_ text: String, alignment: NSTextAlignment, italic: Bool = false, hidden: Bool = false) {
+    func configure(_ text: String, alignment: NSTextAlignment, style: ListStyle, italic: Bool = false, hidden: Bool = false) {
         label.stringValue = text
         label.alignment = alignment
-        label.font = italic ? NSFontManager.shared.convert(.systemFont(ofSize: NSFont.systemFontSize), toHaveTrait: .italicFontMask)
-            : .systemFont(ofSize: NSFont.systemFontSize)
+        let font = italic ? style.italicFont : style.font
+        if label.font != font { label.font = font }
         alphaValue = hidden ? 0.5 : 1
     }
 }

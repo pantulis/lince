@@ -23,6 +23,16 @@ struct LinceApp: App {
         .restorationBehavior(.disabled)
         .commandsRemoved()
 
+        Window("View Options", id: "viewOptions") {
+            ViewOptionsPanel()
+                .environment(app)
+        }
+        .windowResizability(.contentSize)
+        .windowLevel(.floating)
+        .defaultPosition(.topTrailing)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
+
         Window("Acknowledgements", id: "acknowledgements") {
             AcknowledgementsView()
         }
@@ -101,6 +111,14 @@ enum DebugSnapshot {
             case "newTab": if parts.count > 1 { app.newTab(at: URL(fileURLWithPath: parts[1]), select: false) }
             case "editLocation": app.editLocation()
             case "inspector": app.showInspector()
+            case "column": if parts.count > 1, let col = Column(rawValue: parts[1]) { app.toggleColumn(col) }
+            case "textSize": if parts.count > 1, let size = Double(parts[1]) { app.setListTextSize(size) }
+            case "iconSize": if parts.count > 1, let size = ListIconSize(rawValue: parts[1]) { app.setListIconSize(size) }
+            case "relativeDates": if parts.count > 1 { app.setRelativeDates(parts[1] == "1") }
+            case "previews": if parts.count > 1 { app.setIconPreviews(parts[1] == "1") }
+            case "printColumns":
+                let titles = app.activeList?.outline.tableColumns.map(\.title) ?? []
+                FileHandle.standardError.write(Data("COLUMNS: \(titles.joined(separator: " | "))\n".utf8))
             case "preview":
                 if let url = app.activeList?.selectedURLs.first, MarkdownPreview.isMarkdown(url) { MarkdownPreview.shared.show(url) }
             case "cliInstaller": app.showCLIInstaller = true

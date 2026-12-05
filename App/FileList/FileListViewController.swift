@@ -119,6 +119,8 @@ final class FileListViewController: NSViewController {
     private var isRestoringSelection = false
     private var isApplyingSort = false
     private var appliedColumns: [Column] = []
+    /// Text size, icon size and so on, from View Options.
+    private(set) var style = ListStyle(AppModel.shared.prefs)
     private var renamingURL: URL?
     private var renameCancelled = false
     private var didRestoreScroll = false
@@ -150,7 +152,7 @@ final class FileListViewController: NSViewController {
         outline.headerView = NSTableHeaderView()
         outline.usesAlternatingRowBackgroundColors = false
         outline.style = .inset
-        outline.rowHeight = 24
+        outline.rowHeight = style.rowHeight
         outline.intercellSpacing = NSSize(width: 6, height: 0)
         outline.allowsMultipleSelection = true
         outline.allowsEmptySelection = true
@@ -194,13 +196,26 @@ final class FileListViewController: NSViewController {
         if abs(name.width - target) > 1 { name.width = target }
     }
 
+    /// Brings the table's columns in line with the visible-columns preference. Columns are
+    /// updated in place, never all recreated: NSOutlineView won't remove its outline column
+    /// (Name), so recreating everything left two Name columns. Updating in place also keeps the
+    /// order the user dragged the headers into.
     func rebuildColumns() {
-        let visible = Column.allCases.filter { app.prefs.visibleColumns.contains($0) }
+        let visible = Column.allCases.filter { app.prefs.visibleColumns.contains($0) || $0 == .name }
         guard visible != appliedColumns else { return syncSortIndicator() }
         appliedColumns = visible
         let widths = UserDefaults.standard.dictionary(forKey: "columnWidths") as? [String: Double] ?? [:]
-        for col in outline.tableColumns { outline.removeTableColumn(col) }
-        for col in visible {
+
+        // Remove hidden columns, and duplicates left by older builds (keeping the outline column).
+        var kept: Set<String> = []
+        if let outlineColumn = outline.outlineTableColumn { kept.insert(outlineColumn.identifier.rawValue) }
+        for tc in outline.tableColumns where tc !== outline.outlineTableColumn {
+            let id = tc.identifier.rawValue
+            if let col = Column(rawValue: id), visible.contains(col), kept.insert(id).inserted { continue }
+            outline.removeTableColumn(tc)
+        }
+
+        for (index, col) in visible.enumerated() where outline.tableColumn(withIdentifier: .init(col.rawValue)) == nil {
             let tc = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(col.rawValue))
             tc.title = col.title
             tc.width = widths[col.rawValue].map { CGFloat($0) } ?? col.defaultWidth
@@ -209,6 +224,11 @@ final class FileListViewController: NSViewController {
             if col == .size { tc.headerCell.alignment = .right }
             outline.addTableColumn(tc)
             if col == .name { outline.outlineTableColumn = tc }
+            // Put it after the visible column that precedes it in the default order.
+            let previous = visible[..<index].last.map { outline.column(withIdentifier: .init($0.rawValue)) } ?? -1
+            let from = outline.numberOfColumns - 1
+            let to = min(from, previous + 1)
+            if from != to { outline.moveColumn(from, toColumn: to) }
         }
         syncSortIndicator()
         fitNameColumn()
@@ -246,6 +266,13 @@ final class FileListViewController: NSViewController {
 
     @objc private func toggleFoldersFirst(_ sender: Any?) {
         app.toggleFoldersFirst()
+    }
+
+    /// Re-reads View Options (text and icon size, dates, previews) and redraws the list.
+    func applyAppearance() {
+        style = ListStyle(app.prefs)
+        if outline.rowHeight != style.rowHeight { outline.rowHeight = style.rowHeight }
+        reloadVisibleCells()
     }
 
     func reloadVisibleCells() {
@@ -456,6 +483,8 @@ final class FileListViewController: NSViewController {
             menu.addItem(.separator())
             _ = add("Get Info", #selector(menuGetInfo), "info.circle")
             _ = add("Show in Finder", #selector(menuShowInFinder), "macwindow")
+            menu.addItem(.separator())
+            _ = add("Show View Options", #selector(menuViewOptions), "slider.horizontal.3")
             return menu
         }
         _ = add("Open", #selector(menuOpen), nil)
@@ -477,7 +506,7 @@ final class FileListViewController: NSViewController {
         _ = add("Quick Look", #selector(menuQuickLook), "eye")
         menu.addItem(.separator())
         _ = add("Copy", #selector(menuCopy), "doc.on.doc")
-        _ = add("Copy Path", #selector(menuCopyPath), "link")
+        _ = add("Copy as Pathname", #selector(menuCopyPath), "link")
         if !Self.pasteboardURLs().isEmpty { _ = add("Paste", #selector(menuPaste), "doc.on.clipboard") }
         let statuses = rows.compactMap { tab?.tree.cloudStatus[$0.item.id] }
         if !statuses.isEmpty {
@@ -516,6 +545,7 @@ final class FileListViewController: NSViewController {
     @objc private func menuOpenInNewTab() { openSelection(inNewTab: true) }
     @objc private func menuTrash() { app.operations.trash(selectedURLs) }
     @objc private func menuGetInfo() { app.showInspector() }
+    @objc private func menuViewOptions() { app.openViewOptions?() }
     @objc private func menuRename() { beginRename() }
     @objc private func menuCompress() { app.operations.compress(selectedURLs) }
     @objc private func menuDuplicate() { app.operations.duplicate(selectedURLs) }
@@ -696,7 +726,7 @@ extension FileListViewController: NSOutlineViewDataSource, NSOutlineViewDelegate
                 c.identifier = id
                 return c
             }()
-            cell.configureParent(tab?.url.deletingLastPathComponent())
+            cell.configureParent(tab?.url.deletingLastPathComponent(), style: style)
             return cell
         }
         guard let tableColumn, let row = item as? RowItem, let col = Column(rawValue: tableColumn.identifier.rawValue),
@@ -709,7 +739,7 @@ extension FileListViewController: NSOutlineViewDataSource, NSOutlineViewDelegate
                 c.identifier = id
                 return c
             }()
-            cell.configure(file, showExtension: app.prefs.showExtensions, cloud: tab.tree.cloudStatus[file.id])
+            cell.configure(file, showExtension: app.prefs.showExtensions, cloud: tab.tree.cloudStatus[file.id], style: style)
             if renamingURL != file.url { cell.name.isEditable = false }
             return cell
         }
@@ -720,21 +750,21 @@ extension FileListViewController: NSOutlineViewDataSource, NSOutlineViewDelegate
             return c
         }()
         switch col {
-        case .modified: cell.configure(Format.date(file.modified), alignment: .left, hidden: file.isHidden)
-        case .created: cell.configure(Format.date(file.created), alignment: .left, hidden: file.isHidden)
-        case .added: cell.configure(Format.date(file.added), alignment: .left, hidden: file.isHidden)
-        case .kind: cell.configure(KindResolver.kind(for: file), alignment: .left, hidden: file.isHidden)
+        case .modified: cell.configure(Format.date(file.modified, relative: style.relativeDates), alignment: .left, style: style, hidden: file.isHidden)
+        case .created: cell.configure(Format.date(file.created, relative: style.relativeDates), alignment: .left, style: style, hidden: file.isHidden)
+        case .added: cell.configure(Format.date(file.added, relative: style.relativeDates), alignment: .left, style: style, hidden: file.isHidden)
+        case .kind: cell.configure(KindResolver.kind(for: file), alignment: .left, style: style, hidden: file.isHidden)
         case .size:
             if file.isDirectory {
                 if let size = tab.tree.folderSizes[file.id] {
-                    cell.configure(Format.size(size), alignment: .right, hidden: file.isHidden)
+                    cell.configure(Format.size(size), alignment: .right, style: style, hidden: file.isHidden)
                 } else if tab.tree.sizing.contains(file.id) {
-                    cell.configure("Calculating…", alignment: .right, italic: true, hidden: file.isHidden)
+                    cell.configure("Calculating…", alignment: .right, style: style, italic: true, hidden: file.isHidden)
                 } else {
-                    cell.configure("--", alignment: .right, hidden: file.isHidden)
+                    cell.configure("--", alignment: .right, style: style, hidden: file.isHidden)
                 }
             } else {
-                cell.configure(Format.size(file.size), alignment: .right, hidden: file.isHidden)
+                cell.configure(Format.size(file.size), alignment: .right, style: style, hidden: file.isHidden)
             }
         case .name: break
         }

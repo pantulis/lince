@@ -15,6 +15,10 @@ GitHub and in the update window (see [docs/RELEASING.md](docs/RELEASING.md)).
 - **⌥⌘-drag makes aliases**, as in Finder.
 - **Collapsible sidebar**: a sidebar button in the toolbar, or drag the divider all the way left.
   Drag from the window's left edge, or press ⌃⌘S, to bring it back.
+- **View Options** (View › Show View Options, ⌘J), a floating panel like Finder's with all the
+  list's view settings. New ones: **text size** (10–16 pt), **icon size** (small or large),
+  **relative dates** ("Today at 12:21" or the full date) and **icon previews** (thumbnails of
+  images and documents). They apply to every folder.
 - The About window links to this changelog.
 
 ### Changed
@@ -23,6 +27,9 @@ GitHub and in the update window (see [docs/RELEASING.md](docs/RELEASING.md)).
   the location bar and tabs. Items move within a disk and are copied to another disk; ⌥ copies,
   ⌘ moves. Items on a read-only disk, such as a disk image, are always copied. Copies show a
   "+" on the pointer before you drop.
+- **Copy Path** is now **Copy as Pathname** (⌥⌘C), Finder's name for it.
+- On the favorites bar, **Rename…** is now **Rename Bookmark…** or **Rename Bookmarks Folder…**,
+  to make clear it doesn't rename the file or folder itself.
 
 ### Fixed
 
@@ -30,6 +37,9 @@ GitHub and in the update window (see [docs/RELEASING.md](docs/RELEASING.md)).
   originals. It now copies, like the rest of Lince.
 - The sidebar and location bar accepted impossible drops, such as a folder into itself.
 - The resize pointer could stay on screen after a panel closed under it.
+- Hiding a column, such as Date Modified, replaced it with a second Name column.
+- Changes in Settings › View, such as columns or filename extensions, didn't show in open tabs
+  until they reloaded.
 
 ## [0.1.1] - 2026-12-05
 

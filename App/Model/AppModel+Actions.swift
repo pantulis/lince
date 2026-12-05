@@ -57,6 +57,41 @@ extension AppModel {
         if col == .size { tabs.forEach { $0.tree.resortAll() } }
     }
 
+    // MARK: View options
+
+    func setListTextSize(_ size: Double) {
+        prefs.listTextSize = min(16, max(10, size))
+        applyListAppearance()
+    }
+
+    func setListIconSize(_ size: ListIconSize) {
+        prefs.listIconSize = size
+        applyListAppearance()
+    }
+
+    func setRelativeDates(_ on: Bool) {
+        prefs.relativeDates = on
+        applyListAppearance()
+    }
+
+    func setIconPreviews(_ on: Bool) {
+        prefs.iconPreviews = on
+        applyListAppearance()
+    }
+
+    func setCalculateFolderSizes(_ on: Bool) {
+        prefs.calculateFolderSizes = on
+        tabs.forEach { $0.tree.resortAll() }
+    }
+
+    func setColumnVisible(_ col: Column, _ visible: Bool) {
+        if prefs.visibleColumns.contains(col) != visible { toggleColumn(col) }
+    }
+
+    private func applyListAppearance() {
+        tabs.forEach { $0.listController?.applyAppearance() }
+    }
+
     func showInspector() {
         prefs.inspectorVisible = true
     }

@@ -23,6 +23,7 @@ One window, from top to bottom:
 - **Inspector.** A preview and the details of the selection. ⌘I shows it and ⇧⌘P shows or hides it.
 
 The keyboard shortcuts are the same as Finder's, so Return renames, ⌘⌫ moves to the Trash and Space opens Quick Look.
+Press ⌘J for View Options: sorting, columns, text and icon size, relative dates and icon previews, for every folder.
 
 Drag and drop follows Finder's rules too, wherever you drop: the file list, a sidebar folder or disk, a part of
 the location bar, or a tab. Items move within a disk and are copied to another disk; hold ⌥ to copy, ⌘ to move

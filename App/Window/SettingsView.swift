@@ -104,34 +104,7 @@ private struct UpdateSettings: View {
 // MARK: - View
 
 private struct ViewSettings: View {
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        @Bindable var prefs = app.prefs
-        Form {
-            Section {
-                Toggle("Show hidden files", isOn: $prefs.showHidden)
-                Toggle("Show filename extensions", isOn: $prefs.showExtensions)
-                Toggle("Keep folders on top when sorting", isOn: $prefs.sortOrder.foldersFirst)
-                Toggle("Calculate folder sizes", isOn: $prefs.calculateFolderSizes)
-            } footer: {
-                Text("These apply to every folder. Lince never writes .DS_Store files.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            Section("Columns") {
-                ForEach(Column.allCases.filter { $0 != .name }) { column in
-                    Toggle(column.title, isOn: Binding(
-                        get: { prefs.visibleColumns.contains(column) },
-                        set: { on in
-                            if on { prefs.visibleColumns.insert(column) } else { prefs.visibleColumns.remove(column) }
-                        }))
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .fixedSize(horizontal: false, vertical: true)
-    }
+    var body: some View { ViewOptionsForm() }
 }
 
 // MARK: - Command Line

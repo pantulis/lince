@@ -6,6 +6,7 @@ import SwiftUI
 struct LinceCommands: Commands {
     let app: AppModel
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
 
     private var listFocused: Bool { app.listHasFocus }
     private var hasSelection: Bool { app.listHasFocus && app.hasSelection }
@@ -51,7 +52,7 @@ struct LinceCommands: Commands {
                 .keyboardShortcut("y")
                 .disabled(!hasSelection)
             Divider()
-            Button("Copy Path") { app.copyPaths(app.selectedURLs) }
+            Button("Copy as Pathname") { app.copyPaths(app.selectedURLs) }
                 .keyboardShortcut("c", modifiers: [.command, .option])
                 .disabled(!listFocused)
             Button("Add to Sidebar") { app.addSelectionToSidebar() }
@@ -84,7 +85,7 @@ struct LinceCommands: Commands {
             Toggle("Show File Extensions", isOn: Binding(get: { app.prefs.showExtensions }, set: { _ in app.toggleExtensions() }))
             Toggle("Keep Folders on Top", isOn: Binding(get: { app.prefs.sortOrder.foldersFirst }, set: { _ in app.toggleFoldersFirst() }))
             Toggle("Calculate Folder Sizes", isOn: Binding(get: { app.prefs.calculateFolderSizes },
-                                                          set: { app.prefs.calculateFolderSizes = $0; app.tabs.forEach { $0.tree.resortAll() } }))
+                                                          set: { app.setCalculateFolderSizes($0) }))
             Menu("Sort By") {
                 ForEach(Column.allCases) { col in
                     Toggle(col.title, isOn: Binding(get: { app.prefs.sortOrder.key == col.sortKey },
@@ -99,6 +100,10 @@ struct LinceCommands: Commands {
                     Toggle(col.title, isOn: Binding(get: { app.prefs.visibleColumns.contains(col) }, set: { _ in app.toggleColumn(col) }))
                 }
             }
+            Button(app.isViewOptionsOpen ? "Hide View Options" : "Show View Options") {
+                if app.isViewOptionsOpen { dismissWindow(id: "viewOptions") } else { openWindow(id: "viewOptions") }
+            }
+            .keyboardShortcut("j")
             Divider()
             Toggle("Show Sidebar", isOn: Binding(get: { app.prefs.sidebarVisible }, set: { app.setSidebarVisible($0) }))
                 .keyboardShortcut("s", modifiers: [.command, .control])

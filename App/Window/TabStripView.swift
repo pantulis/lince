@@ -106,7 +106,7 @@ struct TabStripView: View {
             }
             .disabled(app.tabs.count < 2)
             Divider()
-            Button("Copy Path") { app.copyPaths([tab.url]) }
+            Button("Copy as Pathname") { app.copyPaths([tab.url]) }
         }
     }
 }

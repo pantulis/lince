@@ -40,7 +40,7 @@ struct SearchResultsView: View {
             let urls = urls(for: ids)
             Button("Open") { urls.forEach(open) }
             Button("Show in Enclosing Folder") { if let u = urls.first { tab.navigate(to: u) } }
-            Button("Copy Path") { app.copyPaths(urls) }
+            Button("Copy as Pathname") { app.copyPaths(urls) }
             Divider()
             Button("Move to Trash") { app.operations.trash(urls) }
         } primaryAction: { ids in

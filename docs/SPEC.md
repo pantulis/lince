@@ -49,11 +49,11 @@ The only view mode in v1.
 - **Hidden files:** toggle with ⇧⌘. (the same shortcut as Finder).
 - **File extensions:** a global show/hide setting.
 - **Folder sizes:** calculated in the background, shown progressively with a spinner until done, and cached. Calculation is cancelled when the user navigates away.
-- **View settings are global only.** Sort order, columns and the hidden-files toggle apply to every folder. No per-folder settings, and **no `.DS_Store` files are ever written**.
+- **View settings are global only.** Sort order, columns, text and icon size, relative dates, icon previews and the hidden-files toggle apply to every folder. They're set in **View › Show View Options (⌘J)**, a floating panel like Finder's, or in Settings › View. No per-folder settings, and **no `.DS_Store` files are ever written**.
 - **Type-to-select:** typing a name selects the first matching item (Finder behavior).
 - Live updates: external changes (files created, renamed or deleted) appear within about 300 ms without losing the selection or scroll position.
 - Drag and drop: within Lince, to and from Finder and other apps, and onto sidebar items and breadcrumb segments. ⌥ forces copy and ⌘ forces move (Finder semantics).
-- Context menu: Open, Open With ▸, Get Info / Inspector, Rename, Duplicate, Compress, Copy, Paste, Move to Trash, Copy Path, Show in Finder, Quick Look, Tags ▸ (apply), Services ▸.
+- Context menu: Open, Open With ▸, Get Info / Inspector, Rename, Duplicate, Compress, Copy, Paste, Move to Trash, Copy as Pathname, Show in Finder, Quick Look, Tags ▸ (apply), Services ▸.
 
 ## 6. Locations
 

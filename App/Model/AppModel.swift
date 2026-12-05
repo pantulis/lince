@@ -72,6 +72,10 @@ final class AppModel {
     private var started = false
     /// Reopens the main window if it was closed. Set by the menu commands, which outlive the window.
     @ObservationIgnored var openMainWindow: (() -> Void)?
+    /// Opens the View Options panel (set by the main window, which has `openWindow`).
+    @ObservationIgnored var openViewOptions: (() -> Void)?
+    /// Whether the View Options panel is open, for the menu item's title.
+    var isViewOptionsOpen = false
     /// Shows the sheet that installs the `lince` command.
     var showCLIInstaller = false
 

@@ -1,4 +1,5 @@
 import AppKit
+import QuickLookThumbnailing
 import LinceCore
 import UniformTypeIdentifiers
 
@@ -10,11 +11,16 @@ final class IconCache {
     private var byType: [String: NSImage] = [:]
     private let byPath = NSCache<NSString, NSImage>()
     private var pending: Set<String> = []
+    private let thumbnails = NSCache<NSString, NSImage>()
+    /// Thumbnail requests in flight, and files that have no thumbnail (so they aren't asked again).
+    private var pendingThumbnails: Set<String> = []
+    private var noThumbnail: Set<String> = []
     private let queue = DispatchQueue(label: "lince.icons", qos: .userInitiated, attributes: .concurrent)
     private let specialFolders: Set<String>
 
     private init() {
         byPath.countLimit = 2000
+        thumbnails.countLimit = 1000
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser
         var special: Set<String> = [home.path, "/Applications", "/System", "/Library", "/Users", "/Volumes"]
@@ -43,6 +49,36 @@ final class IconCache {
             }
         }
         return typeIcon(for: item)
+    }
+
+    /// A Quick Look thumbnail for an image, document or other previewable file, if one is cached.
+    /// Otherwise starts making it (off the main thread) and returns nil; `update` gets it when
+    /// it's ready. Folders, packages and links keep their icons, and so do files Quick Look has
+    /// no real thumbnail for.
+    func thumbnail(for item: FileItem, pointSize: CGFloat, scale: CGFloat,
+                   update: @escaping @MainActor (NSImage) -> Void) -> NSImage? {
+        guard !item.isContainer, !item.isPackage, !item.isSymlink else { return nil }
+        let stamp = item.modified?.timeIntervalSinceReferenceDate ?? 0
+        let key = "\(item.url.path)|\(stamp)|\(Int(pointSize * scale))"
+        if let cached = thumbnails.object(forKey: key as NSString) { return cached }
+        guard !noThumbnail.contains(key), !pendingThumbnails.contains(key) else { return nil }
+        pendingThumbnails.insert(key)
+        let request = QLThumbnailGenerator.Request(fileAt: item.url, size: CGSize(width: pointSize, height: pointSize),
+                                                   scale: scale, representationTypes: .thumbnail)
+        QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { [weak self] representation, _ in
+            let image = representation?.nsImage
+            Task { @MainActor in
+                guard let self else { return }
+                self.pendingThumbnails.remove(key)
+                if let image {
+                    self.thumbnails.setObject(image, forKey: key as NSString)
+                    update(image)
+                } else {
+                    self.noThumbnail.insert(key)
+                }
+            }
+        }
+        return nil
     }
 
     private func needsPathIcon(_ item: FileItem) -> Bool {
