@@ -1,5 +1,6 @@
 import AppKit
 import LinceCore
+import SwiftUI
 
 /// User-facing actions shared by menus, toolbar, context menus and keyboard shortcuts.
 extension AppModel {
@@ -58,6 +59,15 @@ extension AppModel {
 
     func showInspector() {
         prefs.inspectorVisible = true
+    }
+
+    /// Shows or hides the sidebar, sliding it in or out unless Reduce Motion is on.
+    func setSidebarVisible(_ visible: Bool) {
+        guard prefs.sidebarVisible != visible else { return }
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) {
+            prefs.sidebarVisible = visible
+        }
     }
 
     // MARK: Item actions

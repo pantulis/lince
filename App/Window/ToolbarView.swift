@@ -11,6 +11,14 @@ struct ToolbarView: View {
     var body: some View {
         @Bindable var tab = tab
         HStack(spacing: 10) {
+            Button { app.setSidebarVisible(!app.prefs.sidebarVisible) } label: {
+                Image(systemName: "sidebar.left")
+                    .symbolVariant(app.prefs.sidebarVisible ? .fill : .none)
+            }
+            .buttonStyle(.borderless)
+            .help(app.prefs.sidebarVisible ? "Hide Sidebar (⌃⌘S)" : "Show Sidebar (⌃⌘S)")
+            .accessibilityLabel(app.prefs.sidebarVisible ? "Hide sidebar" : "Show sidebar")
+
             ControlGroup {
                 Button { tab.goBack() } label: { Image(systemName: "chevron.left") }
                     .disabled(!tab.canGoBack)

@@ -27,8 +27,13 @@ struct MainWindowView: View {
                         .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .fill(Color(nsColor: .underPageBackgroundColor).opacity(0.6)))
                         .padding(8)
+                        .transition(.move(edge: .leading).combined(with: .opacity))
                     ResizeHandle(width: Binding(get: { app.prefs.sidebarWidth }, set: { app.prefs.sidebarWidth = $0 }),
-                                 range: 160...360, edge: .leading)
+                                 range: 160...360, edge: .leading,
+                                 collapse: { app.setSidebarVisible(false) })
+                } else {
+                    // Drag from the window's left edge to bring the sidebar back.
+                    RevealHandle(edge: .leading) { app.setSidebarVisible(true) }
                 }
                 content
                 if app.prefs.inspectorVisible, let tab = app.activeTab {
@@ -125,23 +130,74 @@ struct ResizeHandle: View {
     let range: ClosedRange<Double>
     enum Edge { case leading, trailing }
     let edge: Edge
+    /// If set, dragging well past the minimum width collapses the panel (like Finder's sidebar).
+    var collapse: (() -> Void)?
     @State private var start: Double?
+    @State private var cursorPushed = false
+
+    var body: some View {
+        Color.clear
+            .frame(width: 5)
+            .contentShape(Rectangle())
+            .onHover { setCursor($0) }
+            .onDisappear { setCursor(false) }
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { value in
+                        if start == nil { start = width }
+                        let delta = edge == .leading ? value.translation.width : -value.translation.width
+                        let proposed = (start ?? width) + delta
+                        if let collapse, proposed < range.lowerBound - 80 {
+                            start = nil
+                            collapse()
+                            return
+                        }
+                        width = min(range.upperBound, max(range.lowerBound, proposed))
+                    }
+                    .onEnded { _ in start = nil }
+            )
+    }
+
+    private func setCursor(_ inside: Bool) {
+        if inside, !cursorPushed {
+            NSCursor.resizeLeftRight.push()
+            cursorPushed = true
+        } else if !inside, cursorPushed {
+            NSCursor.pop()
+            cursorPushed = false
+        }
+    }
+}
+
+/// A thin strip at a window edge where a collapsed panel can be dragged back open.
+struct RevealHandle: View {
+    let edge: ResizeHandle.Edge
+    let reveal: () -> Void
+    @State private var cursorPushed = false
 
     var body: some View {
         Color.clear
             .frame(width: 5)
             .contentShape(Rectangle())
             .onHover { inside in
-                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+                if inside, !cursorPushed {
+                    (edge == .leading ? NSCursor.resizeRight : NSCursor.resizeLeft).push()
+                    cursorPushed = true
+                } else if !inside, cursorPushed {
+                    NSCursor.pop()
+                    cursorPushed = false
+                }
+            }
+            .onDisappear {
+                if cursorPushed { NSCursor.pop(); cursorPushed = false }
             }
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { value in
-                        if start == nil { start = width }
                         let delta = edge == .leading ? value.translation.width : -value.translation.width
-                        width = min(range.upperBound, max(range.lowerBound, (start ?? width) + delta))
+                        if delta > 40 { reveal() }
                     }
-                    .onEnded { _ in start = nil }
             )
+            .accessibilityHidden(true)
     }
 }

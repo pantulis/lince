@@ -100,7 +100,7 @@ struct LinceCommands: Commands {
                 }
             }
             Divider()
-            Toggle("Show Sidebar", isOn: Binding(get: { app.prefs.sidebarVisible }, set: { app.prefs.sidebarVisible = $0 }))
+            Toggle("Show Sidebar", isOn: Binding(get: { app.prefs.sidebarVisible }, set: { app.setSidebarVisible($0) }))
                 .keyboardShortcut("s", modifiers: [.command, .control])
             Toggle("Show Favorites Bar", isOn: Binding(get: { app.prefs.favoritesBarVisible },
                                                        set: { app.prefs.favoritesBarVisible = $0 }))
