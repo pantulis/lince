@@ -22,8 +22,9 @@ final class Updater {
         let start = true
         #endif
         controller = SPUStandardUpdaterController(startingUpdater: start, updaterDelegate: nil, userDriverDelegate: nil)
-        observations.append(controller.updater.observe(\.canCheckForUpdates, options: [.initial, .new]) { [weak self] updater, _ in
-            let value = updater.canCheckForUpdates
+        // Sparkle changes canCheckForUpdates on the main thread.
+        observations.append(controller.updater.observe(\.canCheckForUpdates, options: [.initial, .new]) { [weak self] _, change in
+            guard let value = change.newValue else { return }
             MainActor.assumeIsolated { self?.canCheckForUpdates = value }
         })
     }

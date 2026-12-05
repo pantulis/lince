@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="660" height="452" viewBox="0 0 660 452">
+  <!-- Lince install window background ("Folder horizon"). Finder draws the Lince and Applications
+       icons on top, centred at (180,172) and (480,172); see scripts/dmg-settings.py. The bottom 52pt is spare
+       dark band: Finder covers it when the path and status bars are on (a global Finder setting).
+       Rendered to dmg-background.tiff (1x + 2x) by scripts/make-dmg-background.sh. -->
+  <defs>
+    <g id="paw"><ellipse cx="0" cy="2.5" rx="4" ry="3.5"/><circle cx="-4.2" cy="-3.6" r="1.6"/><circle cx="-1.5" cy="-5.7" r="1.6"/><circle cx="1.5" cy="-5.7" r="1.6"/><circle cx="4.2" cy="-3.6" r="1.6"/></g>
+  </defs>
+  <rect width="660" height="452" fill="#EEF5FC"/>
+  <path d="M 0 318 h 120 a 10 10 0 0 1 8 4 l 8 10 h 120 V 452 H 0 Z" fill="#9CCBF5"/>
+  <path d="M 210 306 h 150 a 10 10 0 0 1 8 4 l 8 10 h 284 V 452 H 210 Z" fill="#6DB0F0"/>
+  <path d="M 0 342 h 260 a 10 10 0 0 1 8 4 l 8 10 h 384 V 452 H 0 Z" fill="#4C93DC"/>
+  <path d="M 0 362 h 660 V 452 H 0 Z" fill="#2F6FB8"/>
+  <!-- paw trail: out of the Lince icon heading west, a loop in the middle, into Applications from below -->
+  <g fill="#3D86D6" fill-opacity="0.55">
+    <use xlink:href="#paw" transform="translate(112.2 202.0) rotate(266)"/>
+    <use xlink:href="#paw" transform="translate(95.4 195.2) rotate(-83)"/>
+    <use xlink:href="#paw" transform="translate(76.6 196.1) rotate(-51)"/>
+    <use xlink:href="#paw" transform="translate(73.2 177.4) rotate(-21)"/>
+    <use xlink:href="#paw" transform="translate(62.8 161.8) rotate(1)"/>
+    <use xlink:href="#paw" transform="translate(73.1 145.6) rotate(14)"/>
+    <use xlink:href="#paw" transform="translate(71.1 126.7) rotate(24)"/>
+    <use xlink:href="#paw" transform="translate(86.6 116.0) rotate(36)"/>
+    <use xlink:href="#paw" transform="translate(92.3 97.7) rotate(47)"/>
+    <use xlink:href="#paw" transform="translate(110.7 93.0) rotate(53)"/>
+    <use xlink:href="#paw" transform="translate(120.9 76.9) rotate(61)"/>
+    <use xlink:href="#paw" transform="translate(139.8 77.3) rotate(70)"/>
+    <use xlink:href="#paw" transform="translate(154.3 64.5) rotate(76)"/>
+    <use xlink:href="#paw" transform="translate(172.5 68.9) rotate(81)"/>
+    <use xlink:href="#paw" transform="translate(189.5 59.6) rotate(90)"/>
+    <use xlink:href="#paw" transform="translate(206.4 68.7) rotate(97)"/>
+    <use xlink:href="#paw" transform="translate(224.7 63.6) rotate(102)"/>
+    <use xlink:href="#paw" transform="translate(239.2 76.0) rotate(110)"/>
+    <use xlink:href="#paw" transform="translate(258.0 75.5) rotate(116)"/>
+    <use xlink:href="#paw" transform="translate(269.0 90.8) rotate(124)"/>
+    <use xlink:href="#paw" transform="translate(287.6 94.1) rotate(125)"/>
+    <use xlink:href="#paw" transform="translate(298.1 109.6) rotate(118)"/>
+    <use xlink:href="#paw" transform="translate(317.0 110.1) rotate(113)"/>
+    <use xlink:href="#paw" transform="translate(331.9 122.2) rotate(94)"/>
+    <use xlink:href="#paw" transform="translate(348.7 112.9) rotate(77)"/>
+    <use xlink:href="#paw" transform="translate(367.8 113.0) rotate(55)"/>
+    <use xlink:href="#paw" transform="translate(374.3 95.4) rotate(34)"/>
+    <use xlink:href="#paw" transform="translate(386.5 81.2) rotate(-2)"/>
+    <use xlink:href="#paw" transform="translate(375.2 66.0) rotate(-22)"/>
+    <use xlink:href="#paw" transform="translate(370.9 47.7) rotate(-54)"/>
+    <use xlink:href="#paw" transform="translate(352.0 47.3) rotate(-74)"/>
+    <use xlink:href="#paw" transform="translate(335.1 39.2) rotate(256)"/>
+    <use xlink:href="#paw" transform="translate(322.9 53.4) rotate(235)"/>
+    <use xlink:href="#paw" transform="translate(306.0 61.2) rotate(206)"/>
+    <use xlink:href="#paw" transform="translate(308.6 79.9) rotate(188)"/>
+    <use xlink:href="#paw" transform="translate(300.7 96.9) rotate(171)"/>
+    <use xlink:href="#paw" transform="translate(312.0 130.9) rotate(157)"/>
+    <use xlink:href="#paw" transform="translate(326.8 142.7) rotate(151)"/>
+    <use xlink:href="#paw" transform="translate(328.7 162.0) rotate(149)"/>
+    <use xlink:href="#paw" transform="translate(344.5 173.3) rotate(150)"/>
+    <use xlink:href="#paw" transform="translate(346.3 192.2) rotate(149)"/>
+    <use xlink:href="#paw" transform="translate(362.1 202.6) rotate(148)"/>
+    <use xlink:href="#paw" transform="translate(364.5 221.4) rotate(148)"/>
+    <use xlink:href="#paw" transform="translate(380.5 231.4) rotate(146)"/>
+    <use xlink:href="#paw" transform="translate(384.5 250.0) rotate(140)"/>
+    <use xlink:href="#paw" transform="translate(401.9 257.3) rotate(135)"/>
+    <use xlink:href="#paw" transform="translate(409.2 274.6) rotate(128)"/>
+    <use xlink:href="#paw" transform="translate(428.2 277.4) rotate(118)"/>
+    <use xlink:href="#paw" transform="translate(440.9 291.5) rotate(108)"/>
+    <use xlink:href="#paw" transform="translate(459.0 286.2) rotate(86)"/>
+    <use xlink:href="#paw" transform="translate(477.7 289.6) rotate(66)"/>
+    <use xlink:href="#paw" transform="translate(483.8 272.5) rotate(23)"/>
+  </g>
+  <text x="330" y="385" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" fill="#FFFFFF">Drag Lince to Applications to install</text>
+</svg>

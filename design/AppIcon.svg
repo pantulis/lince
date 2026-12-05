@@ -1,9 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- Lince app icon, proposal A "Folder Lynx". 824px tile on the 1024 macOS grid. -->
+  <!-- Lince app icon, "Curious" lynx folder: the folder is the lynx's body. 824px tile on the 1024 macOS grid.
+       Rendered into App/Assets.xcassets/AppIcon.appiconset by scripts/make-icon.sh. -->
   <defs>
     <clipPath id="clip"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FBF6EE"/><stop offset="1" stop-color="#EADCC6"/></linearGradient>
-    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7CC6FB"/><stop offset="1" stop-color="#2F8AE0"/></linearGradient>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F7F0E4"/><stop offset="1" stop-color="#E8DAC2"/></linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#74B9F6"/><stop offset="1" stop-color="#3A83D3"/></linearGradient>
     <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient>
     <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
       <feGaussianBlur in="SourceAlpha" stdDeviation="14"/>
@@ -15,19 +16,26 @@
   <g filter="url(#shadow)">
     <g clip-path="url(#clip)">
       <rect x="100" y="100" width="824" height="824" fill="url(#bg)"/>
-      <path d="M262 400 L330 215 L428 400 Z" fill="#2A78C8"/>
-      <path d="M596 400 L694 215 L762 400 Z" fill="#2A78C8"/>
-      <path d="M300 400 L332 290 L392 400 Z" fill="#1B4F86"/>
-      <path d="M632 400 L692 290 L724 400 Z" fill="#1B4F86"/>
-      <path d="M330 222 L322 150" stroke="#1C2230" stroke-width="18" stroke-linecap="round"/>
-      <path d="M694 222 L702 150" stroke="#1C2230" stroke-width="18" stroke-linecap="round"/>
-      <rect x="212" y="380" width="600" height="420" rx="40" fill="#2A78C8"/>
-      <rect x="196" y="452" width="632" height="384" rx="44" fill="url(#front)"/>
-      <path d="M352 610 Q410 560 468 616 Q410 650 352 610 Z" fill="#F6B73C"/>
-      <path d="M672 610 Q614 560 556 616 Q614 650 672 610 Z" fill="#F6B73C"/>
-      <ellipse cx="410" cy="608" rx="9" ry="26" fill="#14181F"/>
-      <ellipse cx="614" cy="608" rx="9" ry="26" fill="#14181F"/>
-      <path d="M494 690 L530 690 L512 712 Z" fill="#1B4F86"/>
+      <!-- ears, pale inner fur, brush-stroke tufts -->
+      <path d="M276 448 C290 360 320 262 362 220 C382 200 396 214 404 236 C430 300 460 360 470 410 Z" fill="#3D7FCB"/>
+      <path d="M748 448 C734 360 704 262 662 220 C642 200 628 214 620 236 C594 300 564 360 554 410 Z" fill="#3D7FCB"/>
+      <path d="M318 430 C330 370 348 310 368 280 C384 312 408 370 424 414 Z" fill="#DCEAF8"/>
+      <path d="M706 430 C694 370 676 310 656 280 C640 312 616 370 600 414 Z" fill="#DCEAF8"/>
+      <path d="M366 224 C358 192 346 160 330 126 C352 148 370 176 382 216 Z" fill="#26313F"/>
+      <path d="M658 224 C666 192 678 160 694 126 C672 148 654 176 642 216 Z" fill="#26313F"/>
+      <!-- folder: rounded back (head) and front (face) -->
+      <path d="M226 520 C226 430 300 392 380 392 H644 C724 392 798 430 798 520 Z" fill="#3878C4"/>
+      <rect x="206" y="438" width="612" height="346" rx="60" fill="url(#front)"/>
+      <!-- curious eyes -->
+      <path d="M346 588 C360 540 448 536 486 584 C466 634 376 642 346 588 Z" fill="#F4AD3D"/>
+      <ellipse cx="420" cy="588" rx="22" ry="34" fill="#1A1D22"/>
+      <circle cx="434" cy="572" r="10" fill="#fff"/>
+      <path d="M678 588 C664 540 576 536 538 584 C558 634 648 642 678 588 Z" fill="#F4AD3D"/>
+      <ellipse cx="604" cy="588" rx="22" ry="34" fill="#1A1D22"/>
+      <circle cx="618" cy="572" r="10" fill="#fff"/>
+      <!-- nose and smile -->
+      <path d="M494 660 C494 652 530 652 530 660 C530 672 518 682 512 684 C506 682 494 672 494 660 Z" fill="#1F4475"/>
+      <path d="M512 684 C510 700 494 706 482 698 M512 684 C514 700 530 706 542 698" fill="none" stroke="#1F4475" stroke-width="7" stroke-linecap="round"/>
     </g>
     <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#shine)"/>
     <rect x="102" y="102" width="820" height="820" rx="183" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="4"/>
