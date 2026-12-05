@@ -41,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
         NSApp.registerServicesMenuSendTypes(FileOutlineView.serviceSendTypes, returnTypes: [])
+        _ = Updater.shared   // starts Sparkle's scheduled checks (Release builds)
         #if DEBUG
         DebugSnapshot.scheduleIfRequested()
         #endif

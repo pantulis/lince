@@ -53,6 +53,7 @@ private struct GeneralSettings: View {
                 Toggle("Show sidebar", isOn: $prefs.sidebarVisible)
                 Toggle("Show inspector", isOn: $prefs.inspectorVisible)
             }
+            UpdateSettings()
         }
         .formStyle(.grouped)
         .fixedSize(horizontal: false, vertical: true)
@@ -73,6 +74,30 @@ private struct GeneralSettings: View {
         panel.directoryURL = app.prefs.startFolder
         guard panel.runModal() == .OK, let url = panel.url else { return }
         app.prefs.startFolderPath = url.standardizedFileURL.path
+    }
+}
+
+private struct UpdateSettings: View {
+    @Bindable private var updater = Updater.shared
+
+    var body: some View {
+        Section {
+            Toggle("Check for updates automatically", isOn: $updater.automaticallyChecks)
+            Toggle("Download and install updates automatically", isOn: $updater.automaticallyDownloads)
+                .disabled(!updater.automaticallyChecks)
+            HStack {
+                Spacer()
+                Button("Check Now") { updater.checkForUpdates() }
+                    .disabled(!updater.canCheckForUpdates)
+            }
+        } footer: {
+            if !updater.isRunning {
+                Text("Updates are off in development builds.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .disabled(!updater.isRunning)
     }
 }
 

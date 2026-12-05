@@ -45,5 +45,9 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>SUFeedURL</key>
+	<string>https://github.com/pantulis/lince/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>UAVprRLj3iSvJFsENMHlfhfJOlx+BMtyx95QIjiInLc=</string>
 </dict>
 </plist>

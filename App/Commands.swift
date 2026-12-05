@@ -15,6 +15,8 @@ struct LinceCommands: Commands {
             Button("About Lince") { openWindow(id: "about") }
         }
         CommandGroup(after: .appInfo) {
+            Button("Check for Updates…") { Updater.shared.checkForUpdates() }
+                .disabled(!Updater.shared.canCheckForUpdates)
             Button("Install Command Line Tool…") { app.showCLIInstaller = true }
         }
 

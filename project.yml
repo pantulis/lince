@@ -17,6 +17,10 @@ packages:
   SwiftMath:
     url: https://github.com/mgriebling/SwiftMath
     minorVersion: 1.7.3
+  # Automatic updates (Lince › Check for Updates…).
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    majorVersion: 2.10.1
 targets:
   Lince:
     type: application
@@ -30,6 +34,7 @@ targets:
       - package: LinceCore
       - package: MarkdownEngine
         products: [MarkdownEngine, MarkdownEngineCodeBlocks, MarkdownEngineLatex]
+      - package: Sparkle
       # The `lince` command, shipped inside the app for Lince › Install Command Line Tool…
       - target: lince-cli
         embed: true
@@ -51,6 +56,9 @@ targets:
             CFBundleTypeRole: Viewer
             LSHandlerRank: None
             LSItemContentTypes: [public.item]
+        # Sparkle: the appcast is attached to every GitHub release, so "latest" always has it.
+        SUFeedURL: https://github.com/pantulis/lince/releases/latest/download/appcast.xml
+        SUPublicEDKey: UAVprRLj3iSvJFsENMHlfhfJOlx+BMtyx95QIjiInLc=
     preBuildScripts:
       - name: Stamp build info
         # Runs on every build: writes the build time and git commit for the About window.
@@ -77,6 +85,7 @@ targets:
         PRODUCT_NAME: Lince
         PRODUCT_BUNDLE_IDENTIFIER: dev.lince.Lince
         MARKETING_VERSION: 0.1.0
+        # Sparkle compares build numbers: scripts/release.sh sets this to the commit count.
         CURRENT_PROJECT_VERSION: 1
         SWIFT_VERSION: "6.0"
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
@@ -96,6 +105,13 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # The build-info phase runs git in the source folder.
         ENABLE_USER_SCRIPT_SANDBOXING: NO
+      configs:
+        # Release builds are what scripts/release.sh notarizes and publishes.
+        Release:
+          CODE_SIGN_IDENTITY: "Developer ID Application"
+          OTHER_CODE_SIGN_FLAGS: --timestamp
+          # Notarization rejects the debugging entitlement Xcode otherwise adds.
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
   lince-cli:
     type: tool
     platform: macOS
@@ -111,6 +127,12 @@ targets:
         CODE_SIGN_IDENTITY: "Apple Development"
         DEVELOPMENT_TEAM: 33FY7WN3VV
         SKIP_INSTALL: YES
+      configs:
+        Release:
+          CODE_SIGN_IDENTITY: "Developer ID Application"
+          OTHER_CODE_SIGN_FLAGS: --timestamp
+          # Notarization rejects the debugging entitlement Xcode otherwise adds.
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
 schemes:
   Lince:
     build:
