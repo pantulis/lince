@@ -50,14 +50,22 @@ gh api -X POST repos/pantulis/lince/environments/release/deployment-branch-polic
 ### 2. Developer ID certificate
 
 In Keychain Access, find **Developer ID Application: Juan Lupion (33FY7WN3VV)** under
-*My Certificates*, right-click it, choose **Export…** and save it as a `.p12` with a strong
-password. Then:
+*My Certificates* (expand it to check its private key is there), right-click it, choose
+**Export…** and save it as a `.p12` with a strong password. Then, in a terminal:
 
 ```sh
-base64 -i ~/Desktop/DeveloperID.p12 | gh secret set DEVELOPER_ID_P12 --env release --repo pantulis/lince
-gh secret set DEVELOPER_ID_P12_PASSWORD --env release --repo pantulis/lince   # prompts for the password
-rm ~/Desktop/DeveloperID.p12
+scripts/upload-signing-cert.sh path/to/DeveloperID.p12
 ```
+
+It asks for the password, checks that it opens the file and that the file holds the
+certificate and its private key, and only then uploads `DEVELOPER_ID_P12` and
+`DEVELOPER_ID_P12_PASSWORD` together, so they always match. Keep the `.p12` and its password
+somewhere safe, or delete the file. Use the script again when the certificate is renewed.
+
+The certificate in a Keychain Access export is encrypted with RC2-40, which OpenSSL 3 and
+later (such as Homebrew's `openssl`) refuse to decrypt, reporting what looks like a wrong
+password. The script uses macOS's own `/usr/bin/openssl`, and the workflow uses `security
+import`, which both read it.
 
 ### 3. Notarization API key
 
