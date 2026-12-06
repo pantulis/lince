@@ -6,6 +6,8 @@
 # tag v<MARKETING_VERSION> and it runs this script on a GitHub-hosted Mac, attests the build
 # provenance and publishes. See docs/RELEASING.md.
 #
+#   scripts/release.sh --notarize   Like --dry-run, but also notarizes and staples the app and the
+#                                   disk image. Nothing is published.
 #   scripts/release.sh --dry-run    Build, sign, make the disk image and write the appcast on
 #                                   this Mac, without notarizing or publishing.
 #   scripts/release.sh --build      (workflow) Build, sign, notarize and write the appcast.
@@ -38,7 +40,7 @@ MODE=""
 NOTES=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --dry-run|--build|--publish|--local) [ -z "$MODE" ] || { echo "Choose one mode" >&2; exit 2; }; MODE="${1#--}" ;;
+        --dry-run|--notarize|--build|--publish|--local) [ -z "$MODE" ] || { echo "Choose one mode" >&2; exit 2; }; MODE="${1#--}" ;;
         --notes) NOTES="$2"; shift ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
@@ -139,7 +141,7 @@ fi
 # ---------------------------------------------------------------- checks
 step "Lince $VERSION (build $BUILD) from $(git rev-parse --short HEAD)"
 if [ -n "$(git status --porcelain)" ]; then
-    [ "$MODE" = dry-run ] && echo "warning: uncommitted changes (allowed in a dry run)" \
+    [ "$MODE" = dry-run ] || [ "$MODE" = notarize ] && echo "warning: uncommitted changes (allowed in a dry run)" \
         || fail "uncommitted changes; commit or stash them first"
 fi
 [ -z "$NOTES" ] || [ -f "$NOTES" ] || fail "notes file not found: $NOTES"
@@ -166,7 +168,7 @@ else
     RELEASE_NOTES=$(changelog_section "$VERSION")
 fi
 if [ -z "$(tr -d '[:space:]' <<<"$RELEASE_NOTES")" ]; then
-    [ "$MODE" = dry-run ] && echo "warning: CHANGELOG.md has no section for $VERSION (allowed in a dry run)" \
+    [ "$MODE" = dry-run ] || [ "$MODE" = notarize ] && echo "warning: CHANGELOG.md has no section for $VERSION (allowed in a dry run)" \
         || fail "CHANGELOG.md has no section for $VERSION; add \"## [$VERSION] - $(date +%Y-%m-%d)\" with its notes, or pass --notes FILE"
     RELEASE_NOTES="Lince $VERSION"
 fi
@@ -268,8 +270,8 @@ step "SHA-256"
 outputs
 
 case "$MODE" in
-    dry-run)
-        step "Dry run finished"
+    dry-run|notarize)
+        step "Finished ($MODE)"
         echo "App:     $APP"
         echo "DMG:     $DMG"
         echo "Appcast: $APPCAST"

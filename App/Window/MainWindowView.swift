@@ -25,7 +25,7 @@ struct MainWindowView: View {
                     SidebarView()
                         .frame(width: app.prefs.sidebarWidth)
                         .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(Color(nsColor: .underPageBackgroundColor).opacity(0.6)))
+                            .fill(PanelBackground.sidebar))
                         .padding(8)
                         .transition(.move(edge: .leading).combined(with: .opacity))
                     ResizeHandle(width: Binding(get: { app.prefs.sidebarWidth }, set: { app.prefs.sidebarWidth = $0 }),
@@ -42,7 +42,7 @@ struct MainWindowView: View {
                     Divider()
                     InspectorView(tab: tab)
                         .frame(width: app.prefs.inspectorWidth)
-                        .background(Color(nsColor: .windowBackgroundColor))
+                        .background(PanelBackground.inspector)
                 }
             }
         }
@@ -200,5 +200,18 @@ struct RevealHandle: View {
                     }
             )
             .accessibilityHidden(true)
+    }
+}
+
+/// Side panel backgrounds. The system's under-page and window colors are much darker on
+/// macOS 15 than on 26, so there the panels get a light tint over the content background.
+enum PanelBackground {
+    static var sidebar: Color {
+        if #available(macOS 26, *) { return Color(nsColor: .underPageBackgroundColor).opacity(0.6) }
+        return Color.primary.opacity(0.05)
+    }
+    static var inspector: Color {
+        if #available(macOS 26, *) { return Color(nsColor: .windowBackgroundColor) }
+        return Color(nsColor: .controlBackgroundColor)
     }
 }
