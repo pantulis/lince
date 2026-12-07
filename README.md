@@ -53,8 +53,9 @@ open it in a new tab.
 
 ## Download
 
-Get the latest `Lince-<version>.dmg` from [Releases](https://github.com/pantulis/lince/releases/latest),
-open it and drag Lince to Applications. Lince checks for updates itself (Lince › Check for Updates…).
+Get the latest disk image from [Releases](https://github.com/pantulis/lince/releases/latest):
+`Lince-<version>-apple-silicon.dmg` for Apple Silicon Macs or `Lince-<version>-intel.dmg` for
+Intel Macs (macOS 15 or later). Open it and drag Lince to Applications. Lince checks for updates itself (Lince › Check for Updates…).
 
 ### Verify your download
 
@@ -65,7 +66,7 @@ for each disk image. To check that a download was built from this repository, in
 [GitHub CLI](https://cli.github.com) and run:
 
 ```sh
-gh attestation verify ~/Downloads/Lince-0.1.1.dmg --repo pantulis/lince
+gh attestation verify ~/Downloads/Lince-0.3.0-apple-silicon.dmg --repo pantulis/lince
 ```
 
 It fails for any file that wasn't built by this repository's release workflow; add
@@ -76,7 +77,7 @@ file. (0.1.0 was built before the workflow existed and has no attestation.)
 The app and disk image are also signed with the developer's Developer ID and notarized by Apple:
 
 ```sh
-spctl -a -t open --context context:primary-signature -vv ~/Downloads/Lince-0.1.1.dmg
+spctl -a -t open --context context:primary-signature -vv ~/Downloads/Lince-0.3.0-apple-silicon.dmg
 # source=Notarized Developer ID, origin=Developer ID Application: Juan Lupion (33FY7WN3VV)
 ```
 

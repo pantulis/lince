@@ -5,6 +5,20 @@ GitHub and in the update window (see [docs/RELEASING.md](docs/RELEASING.md)).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-07
+
+### Added
+
+- **Lince now runs on macOS 15 Sequoia**, and there is a separate download for **Intel Macs**.
+  Releases have one disk image for Apple Silicon and one for Intel, and each updates itself
+  from its own feed.
+
+### Changed
+
+- **A smaller Lince for Apple Silicon**: it no longer carries the Intel version of the app and
+  the `lince` command, so the download and the installed app are about 20% smaller than 0.2.0.
+- On macOS 15 the sidebar and inspector backgrounds are lighter.
+
 ## [0.2.0] - 2026-12-05
 
 ### Added
@@ -68,7 +82,8 @@ The first release.
 - The **`lince` command-line tool** opens folders in Lince from Terminal.
 - **Automatic updates**, signed and notarized by Apple.
 
-[Unreleased]: https://github.com/pantulis/lince/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/pantulis/lince/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/pantulis/lince/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/pantulis/lince/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/pantulis/lince/releases/tag/v0.1.1
 [0.1.0]: https://github.com/pantulis/lince/releases/tag/v0.1.0

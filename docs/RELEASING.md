@@ -9,7 +9,7 @@ can check that a download was built by that workflow from this repository's sour
 ## Making a release
 
 1. In [`CHANGELOG.md`](../CHANGELOG.md), rename `## [Unreleased]` to the new version and
-   date, for example `## [0.2.0] - 2027-01-15`, and start a new empty `## [Unreleased]`
+   date, for example `## [0.3.0] - 2027-01-15`, and start a new empty `## [Unreleased]`
    above it. Update the links at the bottom. Bump `MARKETING_VERSION` in `project.yml` to the
    same version. Commit and push to `main`.
 
@@ -19,16 +19,28 @@ can check that a download was built by that workflow from this repository's sour
    use Lince: what they can do now, and what's fixed.
 2. Tag that commit with the same version and push the tag:
    ```sh
-   git tag v0.2.0
-   git push origin v0.2.0
+   git tag v0.3.0
+   git push origin v0.3.0
    ```
 3. In the repository's **Actions** tab, open the Release run and approve the `release`
    environment. The job then builds, notarizes (a few minutes per submission), attests and
-   publishes the release with `Lince-<version>.dmg` and `appcast.xml`.
+   publishes the release with two disk images and their appcasts:
+   `Lince-<version>-apple-silicon.dmg` with `appcast.xml`, and `Lince-<version>-intel.dmg` with
+   `appcast-intel.xml`.
+
+Each architecture has its own build, disk image and update feed (the app's `SUFeedURL`, set by
+the `LINCE_APPCAST` build setting), so the two can support different macOS versions. Both are
+built from `project.yml`'s deployment target today, macOS 15. To let Apple Silicon move
+forward, give its build a higher `MACOSX_DEPLOYMENT_TARGET` in `build_variant` in
+`scripts/release.sh`, and note it in the changelog; Sparkle then stops offering that update to
+Macs on older systems. `appcast.xml` stays the Apple Silicon feed because every version up to
+0.2.0 reads it, and its updates require arm64 so Intel Macs on those versions aren't offered
+a build that can't run.
 
 To test the build on your Mac first, run `scripts/release.sh --dry-run`. It builds, signs and
-writes the appcast without notarizing or publishing. The notes it will use are in
-`build/release/<version>/updates/Lince-<version>.md`.
+writes the appcasts without notarizing or publishing; `--notarize` also notarizes both disk
+images, still without publishing. The notes it will use are in
+`build/release/<version>/<architecture>/updates/Lince-<version>-<architecture>.md`.
 
 If GitHub Actions is unavailable, `scripts/release.sh --local` releases from your Mac using
 the keychain profile `lince-notary` and the Sparkle key in your login keychain. That release

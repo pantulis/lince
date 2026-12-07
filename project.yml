@@ -57,7 +57,8 @@ targets:
             LSHandlerRank: None
             LSItemContentTypes: [public.item]
         # Sparkle: the appcast is attached to every GitHub release, so "latest" always has it.
-        SUFeedURL: https://github.com/pantulis/lince/releases/latest/download/appcast.xml
+        # The Intel build reads appcast-intel.xml (scripts/release.sh sets LINCE_APPCAST).
+        SUFeedURL: https://github.com/pantulis/lince/releases/latest/download/$(LINCE_APPCAST)
         SUPublicEDKey: UAVprRLj3iSvJFsENMHlfhfJOlx+BMtyx95QIjiInLc=
     preBuildScripts:
       - name: Stamp build info
@@ -84,7 +85,8 @@ targets:
       base:
         PRODUCT_NAME: Lince
         PRODUCT_BUNDLE_IDENTIFIER: dev.lince.Lince
-        MARKETING_VERSION: 0.2.0
+        MARKETING_VERSION: 0.3.0
+        LINCE_APPCAST: appcast.xml
         # Sparkle compares build numbers: scripts/release.sh sets this to the commit count.
         CURRENT_PROJECT_VERSION: 1
         SWIFT_VERSION: "6.0"
@@ -121,7 +123,7 @@ targets:
       base:
         PRODUCT_NAME: lince
         SWIFT_VERSION: "6.0"
-        MARKETING_VERSION: 0.2.0
+        MARKETING_VERSION: 0.3.0
         ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "Apple Development"

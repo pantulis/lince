@@ -82,12 +82,17 @@ BUILD=$(git rev-list --count HEAD)
 TAG="v$VERSION"
 COMMIT=$(git rev-parse HEAD)
 OUT="$ROOT/build/release/$VERSION"
-ARCHIVE="$OUT/Lince.xcarchive"
-APP="$OUT/export/Lince.app"
-DMG="$OUT/updates/Lince-$VERSION.dmg"
-APPCAST="$OUT/updates/appcast.xml"
-# Release notes. Named like the disk image so generate_appcast puts them in the appcast.
-NOTES_FILE="$OUT/updates/Lince-$VERSION.md"
+# One disk image and one appcast per architecture, so Apple Silicon can move to a newer macOS
+# while Intel stays on the oldest one Lince supports. Each build's Info.plist points at its own
+# appcast (LINCE_APPCAST); "appcast.xml" stays the Apple Silicon feed, which every earlier
+# version already reads.   label:architecture:appcast
+VARIANTS=("apple-silicon:arm64:appcast.xml" "intel:x86_64:appcast-intel.xml")
+GENERATE_APPCAST="$ROOT/build/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast"
+# Where a variant's files are, as variant_dmg <label>, and so on.
+variant_updates() { echo "$OUT/$1/updates"; }
+variant_dmg() { echo "$OUT/$1/updates/Lince-$VERSION-$1.dmg"; }
+# Release notes, named like the disk image so generate_appcast puts them in the appcast.
+variant_notes() { echo "$OUT/$1/updates/Lince-$VERSION-$1.md"; }
 
 # Prints the body of a version's section of CHANGELOG.md, with relative links made absolute so
 # they work on GitHub's release page and in the update window.
@@ -105,31 +110,50 @@ changelog_section() {
 # Hands the file paths to the workflow's later steps.
 outputs() {
     [ -n "${GITHUB_OUTPUT:-}" ] || return 0
-    { echo "version=$VERSION"; echo "tag=$TAG"; echo "dmg=$DMG"; echo "appcast=$APPCAST"; } >> "$GITHUB_OUTPUT"
+    {
+        echo "version=$VERSION"; echo "tag=$TAG"
+        echo "files<<EOF"
+        for v in "${VARIANTS[@]}"; do
+            IFS=: read -r label _ appcast <<<"$v"
+            echo "$(variant_dmg "$label")"; echo "$(variant_updates "$label")/$appcast"
+        done
+        echo "EOF"
+    } >> "$GITHUB_OUTPUT"
 }
 
 # ---------------------------------------------------------------- publish
 publish() {
     step "Publish $TAG on GitHub"
-    [ -f "$DMG" ] && [ -f "$APPCAST" ] || fail "nothing to publish in $OUT; run --build first"
-    [ -s "$NOTES_FILE" ] || fail "no release notes at $NOTES_FILE"
+    local assets=() v label appcast first=""
+    for v in "${VARIANTS[@]}"; do
+        IFS=: read -r label _ appcast <<<"$v"
+        [ -f "$(variant_dmg "$label")" ] && [ -f "$(variant_updates "$label")/$appcast" ] \
+            || fail "nothing to publish in $OUT/$label; run --build first"
+        [ -s "$(variant_notes "$label")" ] || fail "no release notes at $(variant_notes "$label")"
+        assets+=("$(variant_dmg "$label")" "$(variant_updates "$label")/$appcast")
+        [ -n "$first" ] || first="$label"
+    done
     # On GitHub, the notes end with how to check the download.
     local github_notes="$OUT/github-notes.md" tag_args=(--target "$COMMIT")
     {
-        cat "$NOTES_FILE"
-        printf '\n---\n\nVerify that this disk image was built from this repository by the [release workflow](https://github.com/%s/blob/%s/.github/workflows/release.yml):\n\n```sh\ngh attestation verify %s --repo %s\n```\n' \
-            "$REPO" "$TAG" "$(basename "$DMG")" "$REPO"
+        cat "$(variant_notes "$first")"
+        printf '\n---\n\n**Apple Silicon** Macs: `Lince-%s-apple-silicon.dmg`. **Intel** Macs: `Lince-%s-intel.dmg`.\n' "$VERSION" "$VERSION"
+        printf '\nVerify that a disk image was built from this repository by the [release workflow](https://github.com/%s/blob/%s/.github/workflows/release.yml):\n\n```sh\ngh attestation verify Lince-%s-apple-silicon.dmg --repo %s\n```\n' \
+            "$REPO" "$TAG" "$VERSION" "$REPO"
     } > "$github_notes"
     # The workflow runs on a pushed tag; a --local release creates the tag.
     [ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ] && tag_args=(--verify-tag)
     gh release create "$TAG" --repo "$REPO" "${tag_args[@]}" --title "Lince $VERSION" \
-        --notes-file "$github_notes" "$DMG" "$APPCAST"
+        --notes-file "$github_notes" "${assets[@]}"
 
-    step "Check the published feed"
+    step "Check the published feeds"
     sleep 3
     local feed
-    feed=$(curl -fsSL "https://github.com/$REPO/releases/latest/download/appcast.xml") || fail "latest appcast isn't downloadable"
-    grep -q "<sparkle:version>$BUILD</sparkle:version>" <<<"$feed" || fail "latest appcast doesn't list build $BUILD"
+    for v in "${VARIANTS[@]}"; do
+        IFS=: read -r label _ appcast <<<"$v"
+        feed=$(curl -fsSL "https://github.com/$REPO/releases/latest/download/$appcast") || fail "latest $appcast isn't downloadable"
+        grep -q "<sparkle:version>$BUILD</sparkle:version>" <<<"$feed" || fail "latest $appcast doesn't list build $BUILD"
+    done
     echo "Released Lince $VERSION (build $BUILD): https://github.com/$REPO/releases/tag/$TAG"
 }
 
@@ -176,21 +200,27 @@ NOTARIZE=true
 [ "$MODE" = dry-run ] && NOTARIZE=false
 
 # ---------------------------------------------------------------- build
-rm -rf "$OUT"
-mkdir -p "$OUT/updates"
-printf '%s\n' "$RELEASE_NOTES" > "$NOTES_FILE"
+# Builds, signs, notarizes and packs one architecture: build_variant label architecture appcast.
+build_variant() {
+local label="$1" arch="$2" appcast_name="$3"
+local dir="$OUT/$label"
+local ARCHIVE="$dir/Lince.xcarchive" APP="$dir/export/Lince.app"
+local DMG APPCAST="$dir/updates/$appcast_name"
+DMG="$(variant_dmg "$label")"
+mkdir -p "$dir/updates"
+printf '%s\n' "$RELEASE_NOTES" > "$(variant_notes "$label")"
 
-step "Archive"
-xcodegen generate --quiet
+step "Archive ($label, $arch)"
 xcodebuild -project Lince.xcodeproj -scheme Lince -configuration Release \
-    -derivedDataPath build/DerivedData -archivePath "$ARCHIVE" \
+    -derivedDataPath "build/DerivedData-$label" -clonedSourcePackagesDirPath build/SourcePackages \
+    -archivePath "$ARCHIVE" ARCHS="$arch" ONLY_ACTIVE_ARCH=NO LINCE_APPCAST="$appcast_name" \
     CURRENT_PROJECT_VERSION="$BUILD" archive -quiet
 
-step "Export with Developer ID"
+step "Export with Developer ID ($label)"
 xcodebuild -exportArchive -archivePath "$ARCHIVE" \
-    -exportOptionsPlist scripts/ExportOptions.plist -exportPath "$OUT/export" -quiet
+    -exportOptionsPlist scripts/ExportOptions.plist -exportPath "$dir/export" -quiet
 
-step "Check signatures"
+step "Check signatures ($label)"
 codesign --verify --deep --strict "$APP" || fail "signature check failed"
 while IFS= read -r -d '' item; do
     info=$(codesign -dvv "$item" 2>&1)
@@ -204,6 +234,14 @@ done < <(find "$APP" \( -name "*.app" -o -name "*.xpc" -o -name "*.framework" -o
             -not -path "*/Resources/*" -not -path "*/Headers/*" -print0 | sort -z -u)
 [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")" = "$BUILD" ] \
     || fail "build number in the app isn't $BUILD"
+# Only the architecture this disk image is for: the app and the command line tool. (Sparkle's
+# prebuilt framework always has both, and is already signed.)
+while IFS= read -r -d '' item; do
+    [ "$(lipo -archs "$item")" = "$arch" ] || fail "$item isn't $arch only: $(lipo -archs "$item")"
+done < <(find "$APP/Contents/MacOS" "$APP/Contents/Helpers" \
+            -maxdepth 1 -type f -perm -u+x -print0)
+[ "$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$APP/Contents/Info.plist")" = "https://github.com/$REPO/releases/latest/download/$appcast_name" ] \
+    || fail "the app doesn't read the $appcast_name feed"
 
 # ---------------------------------------------------------------- notarize the app
 # The app carries its own stapled ticket, so it opens without an online check even once
@@ -211,10 +249,10 @@ done < <(find "$APP" \( -name "*.app" -o -name "*.xpc" -o -name "*.framework" -o
 if ! $NOTARIZE; then
     step "Skipping app notarization (dry run)"
 else
-    step "Notarize the app (this usually takes a few minutes)"
-    ditto -c -k --keepParent "$APP" "$OUT/Lince-notarize.zip"
-    notarize "$OUT/Lince-notarize.zip"
-    rm -f "$OUT/Lince-notarize.zip"
+    step "Notarize the app ($label; this usually takes a few minutes)"
+    ditto -c -k --keepParent "$APP" "$dir/Lince-notarize.zip"
+    notarize "$dir/Lince-notarize.zip"
+    rm -f "$dir/Lince-notarize.zip"
     xcrun stapler staple "$APP"
     xcrun stapler validate "$APP" || fail "notarization ticket isn't stapled to the app"
     spctl -a -t exec -vv "$APP" 2>&1 | grep -q 'source=Notarized Developer ID' \
@@ -224,7 +262,7 @@ fi
 # ---------------------------------------------------------------- disk image
 # The same .dmg serves people downloading from GitHub (drag Lince to Applications) and Sparkle,
 # which installs updates straight from disk images.
-step "Make disk image"
+step "Make disk image ($label)"
 # dmgbuild lays out the window (background, icon positions) without scripting Finder. It's kept
 # in a private Python environment under build/.
 DMGBUILD="$ROOT/build/dmgbuild-env/bin/dmgbuild"
@@ -243,7 +281,7 @@ codesign --verify --strict "$DMG" || fail "disk image signature check failed"
 if ! $NOTARIZE; then
     step "Skipping disk image notarization (dry run)"
 else
-    step "Notarize the disk image"
+    step "Notarize the disk image ($label)"
     notarize "$DMG"
     xcrun stapler staple "$DMG"
     xcrun stapler validate "$DMG" || fail "notarization ticket isn't stapled"
@@ -252,29 +290,41 @@ else
 fi
 
 # ---------------------------------------------------------------- appcast
-step "Write appcast"
-"$ROOT/build/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast" \
+step "Write appcast ($label)"
+"$GENERATE_APPCAST" \
     ${SPARKLE_AUTH[@]+"${SPARKLE_AUTH[@]}"} \
     --download-url-prefix "https://github.com/$REPO/releases/download/$TAG/" \
     --embed-release-notes \
     --full-release-notes-url "https://github.com/$REPO/blob/main/CHANGELOG.md" \
     --link "https://github.com/$REPO" \
     -o "$APPCAST" \
-    "$OUT/updates"
+    "$dir/updates"
 grep -q 'sparkle:edSignature=' "$APPCAST" || fail "appcast has no EdDSA signature"
 grep -q "<sparkle:version>$BUILD</sparkle:version>" "$APPCAST" || fail "appcast doesn't list build $BUILD"
 grep -q '<description' "$APPCAST" || fail "appcast has no release notes"
+# Sparkle keeps Intel Macs off an arm64-only update by itself; there's no such rule for Intel.
+[ "$arch" != arm64 ] || grep -q '<sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>' "$APPCAST" \
+    || fail "the Apple Silicon appcast doesn't require arm64"
 
 step "SHA-256"
-(cd "$OUT/updates" && shasum -a 256 "$(basename "$DMG")" "$(basename "$APPCAST")")
+(cd "$dir/updates" && shasum -a 256 "$(basename "$DMG")" "$(basename "$APPCAST")")
+echo "App:     $APP"
+echo "DMG:     $DMG"
+echo "Appcast: $APPCAST"
+}
+
+rm -rf "$OUT"
+xcodegen generate --quiet
+for v in "${VARIANTS[@]}"; do
+    IFS=: read -r label arch appcast <<<"$v"
+    build_variant "$label" "$arch" "$appcast"
+done
 outputs
 
 case "$MODE" in
     dry-run|notarize)
         step "Finished ($MODE)"
-        echo "App:     $APP"
-        echo "DMG:     $DMG"
-        echo "Appcast: $APPCAST"
+        echo "Disk images and appcasts: $OUT/*/updates"
         ;;
     build) step "Built; the workflow attests and publishes next" ;;
     local) publish ;;
