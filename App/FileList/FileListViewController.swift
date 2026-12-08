@@ -11,13 +11,13 @@ final class FileOutlineView: NSOutlineView {
 
     override func becomeFirstResponder() -> Bool {
         let ok = super.becomeFirstResponder()
-        if ok { AppModel.shared.listHasFocus = true }
+        if ok { controller?.tab?.window?.listHasFocus = true }
         return ok
     }
 
     override func resignFirstResponder() -> Bool {
         let ok = super.resignFirstResponder()
-        if ok { AppModel.shared.listHasFocus = false }
+        if ok { controller?.tab?.window?.listHasFocus = false }
         return ok
     }
 
@@ -52,6 +52,23 @@ final class FileOutlineView: NSOutlineView {
             deselectAll(nil)
         }
         return controller?.contextMenu()
+    }
+
+    // MARK: Drag source
+
+    /// macOS normally narrows what a drag may do while modifier keys are held, and ⌥⌘ ends up
+    /// without "make an alias", so the drop copied instead. Lince reads the keys itself.
+    override func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
+
+    override func draggingSession(_ session: NSDraggingSession,
+                                  sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        if context == .withinApplication { return [.copy, .move, .link, .generic] }
+        // Other apps expect the keys to narrow the choice, as macOS would have.
+        let keys = NSEvent.modifierFlags
+        if keys.contains([.option, .command]) || keys.contains(.control) { return .link }
+        if keys.contains(.option) { return .copy }
+        if keys.contains(.command) { return [.move, .generic] }
+        return .every
     }
 
     // MARK: Services
@@ -177,6 +194,15 @@ final class FileListViewController: NSViewController {
         view = scrollView
         rebuildColumns()
         buildHeaderMenu()
+    }
+
+    /// A list made for a tab that already has its listing (moved from another window) restores
+    /// its selection and scroll position now, as no new listing is coming.
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        guard tab?.tree.rootState == .loaded else { return }
+        applyPendingSelection()
+        restoreScrollIfNeeded()
     }
 
     // MARK: Columns
@@ -340,7 +366,7 @@ final class FileListViewController: NSViewController {
 
     func openParent(inNewTab: Bool) {
         guard let tab, tab.canGoUp else { return }
-        if inNewTab { app.newTab(at: tab.url.deletingLastPathComponent(), after: tab) } else { tab.goUp() }
+        if inNewTab { tab.window?.newTab(at: tab.url.deletingLastPathComponent(), after: tab) } else { tab.goUp() }
     }
 
     func openSelection(inNewTab: Bool) {
@@ -350,8 +376,8 @@ final class FileListViewController: NSViewController {
             open(rows[0].item, inNewTab: inNewTab)
         } else {
             for row in rows {
-                if row.item.isContainer {
-                    app.newTab(at: row.item.url, select: false, after: tab)
+                if let folder = folderToOpen(row.item) {
+                    tab?.window?.newTab(at: folder, select: false, after: tab)
                 } else {
                     NSWorkspace.shared.open(row.item.url)
                 }
@@ -359,21 +385,27 @@ final class FileListViewController: NSViewController {
         }
     }
 
+    /// The folder that opening `item` browses to: itself, or the original of an alias or link
+    /// to a folder. Nil for everything that opens in an app.
+    private func folderToOpen(_ item: FileItem) -> URL? {
+        guard item.isAlias || item.isSymlink else { return item.isContainer ? item.url : nil }
+        let target = Aliases.original(of: item.url)
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: target.path, isDirectory: &isDir), isDir.boolValue,
+              !NSWorkspace.shared.isFilePackage(atPath: target.path) else { return nil }
+        return target
+    }
+
     func open(_ item: FileItem, inNewTab: Bool) {
-        var target = item.url
-        var isFolder = item.isContainer
-        if item.isSymlink {
-            target = item.url.resolvingSymlinksInPath()
-            var isDir: ObjCBool = false
-            FileManager.default.fileExists(atPath: target.path, isDirectory: &isDir)
-            isFolder = isDir.boolValue && !(NSWorkspace.shared.isFilePackage(atPath: target.path))
-        }
-        if isFolder {
-            if inNewTab { app.newTab(at: target, after: tab) } else { tab?.navigate(to: target) }
+        if let folder = folderToOpen(item) {
+            if inNewTab { tab?.window?.newTab(at: folder, after: tab) } else { tab?.navigate(to: folder) }
         } else {
-            NSWorkspace.shared.open(target)
+            NSWorkspace.shared.open(item.isAlias || item.isSymlink ? Aliases.original(of: item.url) : item.url)
         }
     }
+
+    /// The selected folders, and the originals of selected aliases to folders.
+    var selectedFolders: [URL] { selectedRows.compactMap { folderToOpen($0.item) } }
 
     // MARK: Rename
 
@@ -432,7 +464,7 @@ final class FileListViewController: NSViewController {
         guard let dest = tab?.url else { return }
         let urls = Self.pasteboardURLs()
         guard !urls.isEmpty else { return }
-        app.operations.transfer(urls, to: dest, move: move)
+        app.operations.transfer(urls, to: dest, move: move, window: tab?.window)
     }
 
     // MARK: Quick Look
@@ -488,8 +520,9 @@ final class FileListViewController: NSViewController {
             return menu
         }
         _ = add("Open", #selector(menuOpen), nil)
-        if rows.count == 1, rows[0].item.isContainer {
+        if rows.count == 1, folderToOpen(rows[0].item) != nil {
             _ = add("Open in New Tab", #selector(menuOpenInNewTab), nil)
+            _ = add("Open in New Window", #selector(menuOpenInNewWindow), nil)
         }
         if rows.count == 1, !rows[0].item.isContainer {
             let openWith = NSMenuItem(title: "Open With", action: nil, keyEquivalent: "")
@@ -497,7 +530,11 @@ final class FileListViewController: NSViewController {
             menu.addItem(openWith)
         }
         menu.addItem(.separator())
-        _ = add("Move to Trash", #selector(menuTrash), "trash")
+        if TrashMonitor.areTrashed(selectedURLs) {
+            _ = add("Put Back", #selector(menuPutBack), "arrow.uturn.backward")
+        } else {
+            _ = add("Move to Trash", #selector(menuTrash), "trash")
+        }
         menu.addItem(.separator())
         _ = add("Get Info", #selector(menuGetInfo), "info.circle")
         if rows.count == 1 { _ = add("Rename", #selector(menuRename), "pencil") }
@@ -543,8 +580,10 @@ final class FileListViewController: NSViewController {
 
     @objc private func menuOpen() { openSelection(inNewTab: false) }
     @objc private func menuOpenInNewTab() { openSelection(inNewTab: true) }
+    @objc private func menuOpenInNewWindow() { app.newWindow(selectedFolders) }
     @objc private func menuTrash() { app.operations.trash(selectedURLs) }
-    @objc private func menuGetInfo() { app.showInspector() }
+    @objc private func menuPutBack() { app.operations.putBack(selectedURLs) }
+    @objc private func menuGetInfo() { tab?.window?.inspectorVisible = true }
     @objc private func menuViewOptions() { app.openViewOptions?() }
     @objc private func menuRename() { beginRename() }
     @objc private func menuCompress() { app.operations.compress(selectedURLs) }
@@ -552,11 +591,11 @@ final class FileListViewController: NSViewController {
     @objc private func menuQuickLook() { toggleQuickLook() }
     @objc private func menuCopy() { copySelectionToPasteboard() }
     @objc private func menuPaste() { pasteFromPasteboard(move: false) }
-    @objc private func menuNewFolder() { if let url = tab?.url { app.operations.newFolder(in: url) } }
+    @objc private func menuNewFolder() { if let url = tab?.url { app.operations.newFolder(in: url, window: tab?.window) } }
     @objc private func menuCopyPath() { app.copyPaths(selectedURLs) }
     @objc private func menuDownload() { app.download(selectedURLs) }
     @objc private func menuEvict() { app.evict(selectedURLs) }
-    @objc private func menuAddToBar() { app.favoritesBar.add(selectedURLs); app.prefs.favoritesBarVisible = true }
+    @objc private func menuAddToBar() { app.favoritesBar.add(selectedURLs); tab?.window?.favoritesBarVisible = true }
     @objc private func menuAddToSidebar() { selectedURLs.forEach { app.favorites.add($0) } }
 
     @objc private func menuShowInFinder() {
@@ -846,7 +885,7 @@ extension FileListViewController: NSOutlineViewDataSource, NSOutlineViewDelegate
         guard let destination = parentURL ?? (item as? RowItem)?.item.url ?? tab?.url else { return false }
         let sources = urls(from: info)
         guard let action = dropAction(sources: sources, destination: destination, info: info) else { return false }
-        app.operations.drop(sources, to: destination, action: action)
+        app.operations.drop(sources, to: destination, action: action, window: tab?.window)
         return true
     }
 

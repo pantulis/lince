@@ -120,7 +120,8 @@ public enum DirectoryLister {
             entryCount: has(LINCE_HAS_ENTRYCOUNT) ? Int(e.entrycount) : nil,
             created: date(e.crtime_sec, e.crtime_nsec, LINCE_HAS_CRTIME),
             modified: date(e.modtime_sec, e.modtime_nsec, LINCE_HAS_MODTIME),
-            added: date(e.addedtime_sec, e.addedtime_nsec, LINCE_HAS_ADDEDTIME)
+            added: date(e.addedtime_sec, e.addedtime_nsec, LINCE_HAS_ADDEDTIME),
+            isAlias: e.is_alias != 0
         )
     }
 

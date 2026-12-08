@@ -40,6 +40,8 @@ public struct FileItem: Identifiable, Hashable, Sendable {
     public var isDirectory: Bool
     public var isPackage: Bool
     public var isSymlink: Bool
+    /// A Finder alias (a symbolic link isn't one).
+    public var isAlias: Bool
     public var isHidden: Bool
     /// Logical size for files. `nil` for directories.
     public var size: Int64?
@@ -52,13 +54,14 @@ public struct FileItem: Identifiable, Hashable, Sendable {
 
     public init(id: FileID, url: URL, name: String, isDirectory: Bool, isPackage: Bool, isSymlink: Bool,
                 isHidden: Bool, size: Int64?, allocatedSize: Int64?, entryCount: Int?,
-                created: Date?, modified: Date?, added: Date?) {
+                created: Date?, modified: Date?, added: Date?, isAlias: Bool = false) {
         self.id = id
         self.url = url
         self.name = name
         self.isDirectory = isDirectory
         self.isPackage = isPackage
         self.isSymlink = isSymlink
+        self.isAlias = isAlias
         self.isHidden = isHidden
         self.size = size
         self.allocatedSize = allocatedSize
@@ -83,7 +86,7 @@ public struct FileItem: Identifiable, Hashable, Sendable {
     /// True when the content differs in a way the list should redraw.
     public func differsVisibly(from other: FileItem) -> Bool {
         name != other.name || size != other.size || modified != other.modified ||
-            isHidden != other.isHidden || entryCount != other.entryCount || added != other.added
+            isHidden != other.isHidden || isAlias != other.isAlias || entryCount != other.entryCount || added != other.added
     }
 
     /// Builds an item for a single URL (search results, refreshes). Does not follow symlinks.
@@ -93,7 +96,8 @@ public struct FileItem: Identifiable, Hashable, Sendable {
             throw LinceError.posix(errno, url)
         }
         let keys: Set<URLResourceKey> = [.isPackageKey, .isHiddenKey, .totalFileSizeKey, .totalFileAllocatedSizeKey,
-                                         .creationDateKey, .contentModificationDateKey, .addedToDirectoryDateKey]
+                                         .creationDateKey, .contentModificationDateKey, .addedToDirectoryDateKey,
+                                         .isAliasFileKey]
         let values = try? url.resourceValues(forKeys: keys)
         let mode = st.st_mode & S_IFMT
         let isDir = mode == S_IFDIR
@@ -102,6 +106,8 @@ public struct FileItem: Identifiable, Hashable, Sendable {
         self.name = url.lastPathComponent
         self.isDirectory = isDir
         self.isSymlink = mode == S_IFLNK
+        // The resource value is also true for symbolic links.
+        self.isAlias = mode == S_IFREG && (values?.isAliasFile ?? false)
         self.isPackage = isDir && (values?.isPackage ?? false)
         self.isHidden = name.hasPrefix(".") || (st.st_flags & UInt32(UF_HIDDEN)) != 0
         self.size = isDir ? nil : Int64(values?.totalFileSize ?? Int(st.st_size))

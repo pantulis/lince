@@ -1,6 +1,5 @@
 import AppKit
 import LinceCore
-import SwiftUI
 
 /// User-facing actions shared by menus, toolbar, context menus and keyboard shortcuts.
 extension AppModel {
@@ -15,17 +14,17 @@ extension AppModel {
 
     func toggleHidden() {
         prefs.showHidden.toggle()
-        tabs.forEach { $0.tree.resortAll() }
+        allTabs.forEach { $0.tree.resortAll() }
     }
 
     func toggleExtensions() {
         prefs.showExtensions.toggle()
-        tabs.forEach { $0.listController?.reloadVisibleCells() }
+        allTabs.forEach { $0.listController?.reloadVisibleCells() }
     }
 
     func toggleFoldersFirst() {
         prefs.sortOrder.foldersFirst.toggle()
-        tabs.forEach { $0.tree.resortAll() }
+        allTabs.forEach { $0.tree.resortAll() }
     }
 
     func setSort(key: SortKey, ascending: Bool? = nil) {
@@ -40,7 +39,7 @@ extension AppModel {
         order.key = key
         guard order != prefs.sortOrder else { return }
         prefs.sortOrder = order
-        for tab in tabs {
+        for tab in allTabs {
             tab.tree.resortAll()
             tab.listController?.rebuildColumns()
         }
@@ -53,8 +52,8 @@ extension AppModel {
         } else {
             prefs.visibleColumns.insert(col)
         }
-        tabs.forEach { $0.listController?.rebuildColumns() }
-        if col == .size { tabs.forEach { $0.tree.resortAll() } }
+        allTabs.forEach { $0.listController?.rebuildColumns() }
+        if col == .size { allTabs.forEach { $0.tree.resortAll() } }
     }
 
     // MARK: View options
@@ -81,7 +80,7 @@ extension AppModel {
 
     func setCalculateFolderSizes(_ on: Bool) {
         prefs.calculateFolderSizes = on
-        tabs.forEach { $0.tree.resortAll() }
+        allTabs.forEach { $0.tree.resortAll() }
     }
 
     func setColumnVisible(_ col: Column, _ visible: Bool) {
@@ -89,20 +88,18 @@ extension AppModel {
     }
 
     private func applyListAppearance() {
-        tabs.forEach { $0.listController?.applyAppearance() }
+        allTabs.forEach { $0.listController?.applyAppearance() }
     }
 
     func showInspector() {
-        prefs.inspectorVisible = true
+        activeWindow?.inspectorVisible = true
     }
 
-    /// Shows or hides the sidebar, sliding it in or out unless Reduce Motion is on.
-    func setSidebarVisible(_ visible: Bool) {
-        guard prefs.sidebarVisible != visible else { return }
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) {
-            prefs.sidebarVisible = visible
-        }
+    /// Settings › show the sidebar, inspector or favorites bar: applies to every window.
+    func setLayout<Value>(_ preference: ReferenceWritableKeyPath<Preferences, Value>,
+                          _ property: ReferenceWritableKeyPath<WindowModel, Value>, _ value: Value) {
+        prefs[keyPath: preference] = value
+        windows.forEach { $0[keyPath: property] = value }
     }
 
     // MARK: Item actions
@@ -111,8 +108,10 @@ extension AppModel {
         activeList?.openSelection(inNewTab: inNewTab)
     }
 
+    /// ⌘⌫: in the Trash it puts items back, as in Finder.
     func trashSelection() {
-        operations.trash(selectedURLs)
+        let urls = selectedURLs
+        if TrashMonitor.areTrashed(urls) { operations.putBack(urls) } else { operations.trash(urls) }
     }
 
     func deleteSelectionImmediately() {
@@ -166,39 +165,7 @@ extension AppModel {
         } else {
             favoritesBar.add(urls)
         }
-        prefs.favoritesBarVisible = true
-    }
-
-    /// Folders open in Lince (current tab, or a new one); files open in their default app.
-    func openBarLocation(_ node: BarNode, inNewTab: Bool) {
-        guard let url = node.url else { return }
-        var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else {
-            NSSound.beep()
-            return
-        }
-        if isDir.boolValue && !NSWorkspace.shared.isFilePackage(atPath: url.path) {
-            if inNewTab || activeTab == nil {
-                newTab(at: url, after: activeTab)
-            } else {
-                activeTab?.navigate(to: url)
-            }
-        } else {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
-    func openAllInTabs(_ folder: BarNode) {
-        var after = activeTab
-        for url in BarNodes.directLocations(folder) {
-            after = newTab(at: url, select: false, after: after)
-        }
-    }
-
-    /// Shows the item selected in its enclosing folder, in the current tab.
-    func revealInLince(_ url: URL) {
-        let parent = url.deletingLastPathComponent()
-        if let tab = activeTab { tab.navigate(to: parent, select: [url]) } else { newTab(at: parent) }
+        activeWindow?.favoritesBarVisible = true
     }
 
     func addSelectionToSidebar() {
@@ -220,11 +187,7 @@ extension AppModel {
 
     // MARK: Navigation
 
-    func go(to url: URL) {
-        guard let tab = activeTab else { return }
-        tab.navigate(to: url)
-        tab.listController?.focus()
-    }
+    func go(to url: URL) { ensureWindow().go(to: url) }
 
     func goHome() { go(to: FileManager.default.homeDirectoryForCurrentUser) }
 
@@ -233,19 +196,33 @@ extension AppModel {
     }
 
     func newTabFromCurrent() {
-        let url = prefs.newTabLocation == .currentFolder ? (activeTab?.url ?? prefs.startFolder) : prefs.startFolder
-        newTab(at: url, after: activeTab)
+        if let window = activeWindow { window.newTabFromCurrent() } else { ensureWindow() }
     }
 
+    /// ⌘W: closes the tab, or whatever other window is in front (About, Quick Look…).
     func closeActiveTab() {
-        if let tab = activeTab { closeTab(tab) }
+        if let key = NSApp.keyWindow, !windows.contains(where: { $0.nsWindow === key }) {
+            key.performClose(nil)
+        } else if let window = activeWindow, let tab = window.activeTab {
+            window.closeTab(tab)
+        }
     }
 
-    func editLocation() {
-        editLocationToken += 1
+    func openSelectionInNewWindow() {
+        let folders = activeList?.selectedFolders ?? []
+        if !folders.isEmpty { newWindow(folders) }
     }
 
-    func focusSearch() {
-        focusSearchToken += 1
+    func selectTab(offset: Int) { activeWindow?.selectTab(offset: offset) }
+
+    func editLocation() { activeWindow?.editLocationToken += 1 }
+
+    func focusSearch() { activeWindow?.focusSearchToken += 1 }
+
+    func showCLIInstaller() {
+        let window = ensureWindow()
+        window.showCLIInstaller = true
+        window.nsWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate()
     }
 }

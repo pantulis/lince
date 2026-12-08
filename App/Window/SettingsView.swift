@@ -46,12 +46,15 @@ private struct GeneralSettings: View {
                     Text("The start folder").tag(NewTabLocation.startFolder)
                 }
                 .pickerStyle(.radioGroup)
-                Toggle("Reopen tabs from last time when Lince starts", isOn: $prefs.restoreTabs)
+                Toggle("Reopen windows and tabs from last time when Lince starts", isOn: $prefs.restoreTabs)
             }
             Section {
-                Toggle("Show favorites bar", isOn: $prefs.favoritesBarVisible)
-                Toggle("Show sidebar", isOn: $prefs.sidebarVisible)
-                Toggle("Show inspector", isOn: $prefs.inspectorVisible)
+                Toggle("Show favorites bar", isOn: Binding(get: { prefs.favoritesBarVisible },
+                                                          set: { app.setLayout(\.favoritesBarVisible, \.favoritesBarVisible, $0) }))
+                Toggle("Show sidebar", isOn: Binding(get: { prefs.sidebarVisible },
+                                                     set: { app.setLayout(\.sidebarVisible, \.sidebarVisible, $0) }))
+                Toggle("Show inspector", isOn: Binding(get: { prefs.inspectorVisible },
+                                                       set: { app.setLayout(\.inspectorVisible, \.inspectorVisible, $0) }))
             }
             UpdateSettings()
         }
@@ -153,17 +156,14 @@ private struct CommandLineSettings: View {
         .formStyle(.grouped)
         .fixedSize(horizontal: false, vertical: true)
         .task { await installer.refresh() }
-        .onChange(of: app.showCLIInstaller) { _, showing in
+        .onChange(of: app.activeWindow?.showCLIInstaller ?? false) { _, showing in
             if !showing { Task { await installer.refresh() } }
         }
     }
 
-    /// The installer is a sheet on the main window: bring that window forward and show it.
+    /// The installer is a sheet on a main window: bring one forward and show it.
     private func openInstaller() {
-        app.showCLIInstaller = true
-        app.openMainWindow?()
-        NSApp.activate()
-        NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }?.makeKeyAndOrderFront(nil)
+        app.showCLIInstaller()
     }
 
     @ViewBuilder

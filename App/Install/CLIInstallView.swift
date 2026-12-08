@@ -4,6 +4,7 @@ import SwiftUI
 /// Sheet for Lince › Install Command Line Tool…: pick a bin folder and install `lince` there.
 struct CLIInstallView: View {
     @Environment(AppModel.self) private var app
+    @Environment(WindowModel.self) private var window
     @State private var installer = CLIInstaller()
     @State private var selection: BinFolder.ID?
     @State private var message: (text: String, isError: Bool)?
@@ -108,7 +109,7 @@ struct CLIInstallView: View {
                 Button("Uninstall") { uninstall(folder) }
             }
             Spacer()
-            Button("Done") { app.showCLIInstaller = false }
+            Button("Done") { window.showCLIInstaller = false }
                 .keyboardShortcut(.cancelAction)
             Button(installTitle) { install(force: false) }
                 .keyboardShortcut(.defaultAction)

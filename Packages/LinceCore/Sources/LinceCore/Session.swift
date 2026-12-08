@@ -1,6 +1,6 @@
 import Foundation
 
-/// Persisted window state: tabs, history, selection, expansion and scroll position.
+/// Persisted windows: their tabs, history, selection, expansion and scroll position.
 public struct SessionState: Codable, Sendable, Equatable {
     public struct Tab: Codable, Sendable, Equatable {
         public var path: String
@@ -21,12 +21,58 @@ public struct SessionState: Codable, Sendable, Equatable {
         }
     }
 
-    public var tabs: [Tab]
-    public var selectedIndex: Int
+    /// One window: its tabs, where it was and which panels it showed. Optional values are
+    /// absent in sessions saved by earlier versions; the app then uses the user's last choice.
+    public struct Window: Codable, Sendable, Equatable {
+        public var tabs: [Tab]
+        public var selectedIndex: Int
+        public var frame: String?
+        public var sidebarVisible: Bool?
+        public var inspectorVisible: Bool?
+        public var favoritesBarVisible: Bool?
+        public var sidebarWidth: Double?
+        public var inspectorWidth: Double?
 
-    public init(tabs: [Tab], selectedIndex: Int) {
-        self.tabs = tabs
-        self.selectedIndex = selectedIndex
+        public init(tabs: [Tab], selectedIndex: Int, frame: String? = nil, sidebarVisible: Bool? = nil,
+                    inspectorVisible: Bool? = nil, favoritesBarVisible: Bool? = nil,
+                    sidebarWidth: Double? = nil, inspectorWidth: Double? = nil) {
+            self.tabs = tabs
+            self.selectedIndex = selectedIndex
+            self.frame = frame
+            self.sidebarVisible = sidebarVisible
+            self.inspectorVisible = inspectorVisible
+            self.favoritesBarVisible = favoritesBarVisible
+            self.sidebarWidth = sidebarWidth
+            self.inspectorWidth = inspectorWidth
+        }
+    }
+
+    /// Front to back.
+    public var windows: [Window]
+
+    public init(windows: [Window]) {
+        self.windows = windows
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case windows
+        // Sessions saved up to 0.3.0 held the single window's tabs at the top level.
+        case tabs, selectedIndex
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let windows = try c.decodeIfPresent([Window].self, forKey: .windows) {
+            self.windows = windows
+        } else {
+            windows = [Window(tabs: try c.decode([Tab].self, forKey: .tabs),
+                              selectedIndex: try c.decodeIfPresent(Int.self, forKey: .selectedIndex) ?? 0)]
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(windows, forKey: .windows)
     }
 
     /// Falls back to the nearest existing ancestor for paths that no longer exist.

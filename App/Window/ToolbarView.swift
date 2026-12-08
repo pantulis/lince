@@ -4,6 +4,7 @@ import SwiftUI
 /// Back/forward, location bar, filter/search field, operations indicator and view toggles.
 struct ToolbarView: View {
     @Environment(AppModel.self) private var app
+    @Environment(WindowModel.self) private var window
     let tab: TabModel
     @FocusState private var searchFocused: Bool
     @State private var showOperations = false
@@ -11,13 +12,13 @@ struct ToolbarView: View {
     var body: some View {
         @Bindable var tab = tab
         HStack(spacing: 10) {
-            Button { app.setSidebarVisible(!app.prefs.sidebarVisible) } label: {
+            Button { window.setSidebarVisible(!window.sidebarVisible) } label: {
                 Image(systemName: "sidebar.left")
-                    .symbolVariant(app.prefs.sidebarVisible ? .fill : .none)
+                    .symbolVariant(window.sidebarVisible ? .fill : .none)
             }
             .buttonStyle(.borderless)
-            .help(app.prefs.sidebarVisible ? "Hide Sidebar (⌃⌘S)" : "Show Sidebar (⌃⌘S)")
-            .accessibilityLabel(app.prefs.sidebarVisible ? "Hide sidebar" : "Show sidebar")
+            .help(window.sidebarVisible ? "Hide Sidebar (⌃⌘S)" : "Show Sidebar (⌃⌘S)")
+            .accessibilityLabel(window.sidebarVisible ? "Hide sidebar" : "Show sidebar")
 
             ControlGroup {
                 Button { tab.goBack() } label: { Image(systemName: "chevron.left") }
@@ -61,7 +62,7 @@ struct ToolbarView: View {
             .background(Capsule().fill(Color(nsColor: .controlBackgroundColor)))
             .overlay(Capsule().strokeBorder(searchFocused ? Color.accentColor : Color.primary.opacity(0.12),
                                             lineWidth: searchFocused ? 1.5 : 0.5))
-            .onChange(of: app.focusSearchToken) { searchFocused = true }
+            .onChange(of: window.focusSearchToken) { searchFocused = true }
 
             if !app.operations.jobs.isEmpty {
                 Button {
@@ -83,9 +84,9 @@ struct ToolbarView: View {
             .help(app.prefs.showHidden ? "Hide hidden files (⇧⌘.)" : "Show hidden files (⇧⌘.)")
             .accessibilityLabel("Show hidden files")
 
-            Button { app.prefs.inspectorVisible.toggle() } label: {
+            Button { window.inspectorVisible.toggle() } label: {
                 Image(systemName: "sidebar.right")
-                    .symbolVariant(app.prefs.inspectorVisible ? .fill : .none)
+                    .symbolVariant(window.inspectorVisible ? .fill : .none)
             }
             .buttonStyle(.borderless)
             .help("Inspector (⇧⌘P)")

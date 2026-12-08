@@ -92,6 +92,16 @@ public enum Aliases {
         return created
     }
 
+    /// What opening `url` should open: an alias's or symbolic link's original, or else `url`
+    /// itself. An alias whose original is gone also gives `url`, so macOS can say so.
+    public static func original(of url: URL, options: URL.BookmarkResolutionOptions = []) -> URL {
+        let values = try? url.resourceValues(forKeys: [.isAliasFileKey, .isSymbolicLinkKey])
+        if values?.isSymbolicLink == true { return url.resolvingSymlinksInPath() }
+        guard values?.isAliasFile == true, let original = try? URL(resolvingAliasFileAt: url, options: options),
+              FileManager.default.fileExists(atPath: original.path) else { return url }
+        return original
+    }
+
     static func uniqueName(for name: String, in folder: URL) -> URL {
         var candidate = folder.appendingPathComponent(name)
         var n = 2

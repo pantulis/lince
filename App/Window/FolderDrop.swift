@@ -62,6 +62,8 @@ final class SpringLoader {
 struct FolderDropDelegate: DropDelegate {
     let destination: URL
     let operations: OperationCenter
+    /// The window the target is in.
+    let window: WindowModel
     /// Called with true while a drop here would do something, false otherwise.
     var onTarget: (Bool) -> Void = { _ in }
 
@@ -81,7 +83,7 @@ struct FolderDropDelegate: DropDelegate {
         onTarget(false)
         let urls = FileDrag.urls()
         guard let action = FileDrag.action(urls, to: destination) else { return false }
-        operations.drop(urls, to: destination, action: action)
+        operations.drop(urls, to: destination, action: action, window: window)
         return true
     }
 }

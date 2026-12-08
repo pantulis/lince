@@ -4,7 +4,8 @@ import LinceCore
 import UniformTypeIdentifiers
 
 /// Icon lookup: by type (cheap, cached) for ordinary files and folders, by path (async) for items
-/// that can carry their own icon: packages (apps), special folders and volumes.
+/// that can carry their own icon: packages (apps), special folders, volumes, and aliases and
+/// links, whose icon is the original's with an arrow on it.
 final class IconCache {
     static let shared = IconCache()
 
@@ -38,8 +39,10 @@ final class IconCache {
             if let cached = byPath.object(forKey: path as NSString) { return cached }
             if !pending.contains(path) {
                 pending.insert(path)
+                let url = item.url
+                let isLink = item.isAlias || item.isSymlink
                 queue.async { [weak self] in
-                    let image = NSWorkspace.shared.icon(forFile: path)
+                    let image = isLink ? AliasIcon.image(for: url) : NSWorkspace.shared.icon(forFile: path)
                     Task { @MainActor in
                         self?.byPath.setObject(image, forKey: path as NSString)
                         self?.pending.remove(path)
@@ -57,7 +60,7 @@ final class IconCache {
     /// no real thumbnail for.
     func thumbnail(for item: FileItem, pointSize: CGFloat, scale: CGFloat,
                    update: @escaping @MainActor (NSImage) -> Void) -> NSImage? {
-        guard !item.isContainer, !item.isPackage, !item.isSymlink else { return nil }
+        guard !item.isContainer, !item.isPackage, !item.isSymlink, !item.isAlias else { return nil }
         let stamp = item.modified?.timeIntervalSinceReferenceDate ?? 0
         let key = "\(item.url.path)|\(stamp)|\(Int(pointSize * scale))"
         if let cached = thumbnails.object(forKey: key as NSString) { return cached }
@@ -82,7 +85,7 @@ final class IconCache {
     }
 
     private func needsPathIcon(_ item: FileItem) -> Bool {
-        item.isPackage || (item.isContainer && specialFolders.contains(item.url.path)) ||
+        item.isAlias || item.isSymlink || item.isPackage || (item.isContainer && specialFolders.contains(item.url.path)) ||
             item.url.path.hasPrefix("/Volumes/") && item.url.pathComponents.count == 3
     }
 

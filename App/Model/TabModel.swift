@@ -42,6 +42,8 @@ final class TabModel: Identifiable {
     @ObservationIgnored var pendingExpanded: Set<String> = []
     @ObservationIgnored var pendingTopVisible: String?
     @ObservationIgnored weak var listController: FileListViewController?
+    /// The window the tab is in.
+    weak var window: WindowModel?
     @ObservationIgnored var onNavigate: ((TabModel) -> Void)?
 
     init(url: URL, prefs: Preferences, sizer: FolderSizer) {
@@ -54,6 +56,7 @@ final class TabModel: Identifiable {
     var isSearching: Bool { spotlight != nil }
 
     static func displayName(_ url: URL) -> String {
+        if url.standardizedFileURL.path == TrashMonitor.folder.standardizedFileURL.path { return "Trash" }
         if url.path == "/" {
             return (try? url.resourceValues(forKeys: [.volumeLocalizedNameKey]).volumeLocalizedName) ?? "Macintosh HD"
         }
@@ -118,6 +121,21 @@ final class TabModel: Identifiable {
         self.forward = forward
     }
 
+    /// Remembers the list's selection, expansion and scroll position for the next list made for
+    /// this tab (it moved to another window, or its window closed).
+    func keepListState() {
+        guard let listController else { return }
+        pendingSelection = selection.map(\.url)
+        pendingExpanded = tree.expandedPaths
+        pendingTopVisible = listController.topVisiblePath
+    }
+
+    /// Stops the tab's work once it's closed.
+    func shutDown() {
+        tree.root.cancel()
+        clearSearch()
+    }
+
     // MARK: Search
 
     func clearSearch() {
@@ -155,9 +173,10 @@ final class TabModel: Identifiable {
             path: url.path,
             back: back.map(\.path),
             forward: forward.map(\.path),
-            selection: selection.map(\.url.path),
-            expanded: Array(tree.expandedPaths),
-            topVisible: listController?.topVisiblePath
+            // Without a list yet, keep what it is going to restore.
+            selection: listController == nil && selection.isEmpty ? pendingSelection.map(\.path) : selection.map(\.url.path),
+            expanded: Array(tree.expandedPaths.union(pendingExpanded)),
+            topVisible: listController?.topVisiblePath ?? pendingTopVisible
         )
     }
 }

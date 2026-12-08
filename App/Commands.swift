@@ -8,20 +8,29 @@ struct LinceCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
 
-    private var listFocused: Bool { app.listHasFocus }
-    private var hasSelection: Bool { app.listHasFocus && app.hasSelection }
+    private var window: WindowModel? { app.activeWindow }
+    private var listFocused: Bool { window?.listHasFocus ?? false }
+    private var hasSelection: Bool { listFocused && app.hasSelection }
+
+    /// Lets the app open main windows when it has none to ask.
+    private func registerWindowOpener() {
+        app.openScene = { [openWindow] in openWindow(id: "main", value: $0) }
+    }
 
     var body: some Commands {
+        let _ = registerWindowOpener()
         CommandGroup(replacing: .appInfo) {
             Button("About Lince") { openWindow(id: "about") }
         }
         CommandGroup(after: .appInfo) {
             Button("Check for Updates…") { Updater.shared.checkForUpdates() }
                 .disabled(!Updater.shared.canCheckForUpdates)
-            Button("Install Command Line Tool…") { app.showCLIInstaller = true }
+            Button("Install Command Line Tool…") { app.showCLIInstaller() }
         }
 
         CommandGroup(replacing: .newItem) {
+            Button("New Window") { app.newWindow() }
+                .keyboardShortcut("n")
             Button("New Tab") { app.newTabFromCurrent() }
                 .keyboardShortcut("t")
             Button("New Folder") { app.newFolder() }
@@ -32,12 +41,16 @@ struct LinceCommands: Commands {
                 .disabled(!hasSelection)
             Button("Open in New Tab") { app.openSelection(inNewTab: true) }
                 .disabled(!hasSelection)
+            Button("Open in New Window") { app.openSelectionInNewWindow() }
+                .disabled(!hasSelection)
             Divider()
             Button("Close Tab") { app.closeActiveTab() }
                 .keyboardShortcut("w")
-            Button("Reopen Closed Tab") { app.reopenClosedTab() }
+            Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
+                .keyboardShortcut("w", modifiers: [.command, .shift])
+            Button("Reopen Closed Tab or Window") { app.reopenClosed() }
                 .keyboardShortcut("t", modifiers: [.command, .shift])
-                .disabled(!app.canReopenTab)
+                .disabled(!app.canReopenClosed)
             Divider()
             Button("Get Info") { app.showInspector() }
                 .keyboardShortcut("i")
@@ -60,7 +73,7 @@ struct LinceCommands: Commands {
             Button("Add to Favorites Bar") { app.addSelectionToFavoritesBar() }
                 .keyboardShortcut("b", modifiers: [.command, .option])
             Divider()
-            Button("Move to Trash") { app.trashSelection() }
+            Button(app.activeTab.map { TrashMonitor.isTrash($0.url) } == true ? "Put Back" : "Move to Trash") { app.trashSelection() }
                 .keyboardShortcut(.delete)
                 .disabled(!hasSelection)
             Button("Delete Immediately…") { app.deleteSelectionImmediately() }
@@ -105,12 +118,12 @@ struct LinceCommands: Commands {
             }
             .keyboardShortcut("j")
             Divider()
-            Toggle("Show Sidebar", isOn: Binding(get: { app.prefs.sidebarVisible }, set: { app.setSidebarVisible($0) }))
+            Toggle("Show Sidebar", isOn: Binding(get: { window?.sidebarVisible ?? false }, set: { window?.setSidebarVisible($0) }))
                 .keyboardShortcut("s", modifiers: [.command, .control])
-            Toggle("Show Favorites Bar", isOn: Binding(get: { app.prefs.favoritesBarVisible },
-                                                       set: { app.prefs.favoritesBarVisible = $0 }))
+            Toggle("Show Favorites Bar", isOn: Binding(get: { window?.favoritesBarVisible ?? false },
+                                                       set: { window?.favoritesBarVisible = $0 }))
                 .keyboardShortcut("b", modifiers: [.command, .shift])
-            Toggle("Show Inspector", isOn: Binding(get: { app.prefs.inspectorVisible }, set: { app.prefs.inspectorVisible = $0 }))
+            Toggle("Show Inspector", isOn: Binding(get: { window?.inspectorVisible ?? false }, set: { window?.inspectorVisible = $0 }))
                 .keyboardShortcut("p", modifiers: [.command, .shift])
             Divider()
         }
@@ -161,6 +174,11 @@ struct LinceCommands: Commands {
                 .keyboardShortcut("]", modifiers: [.command, .shift])
             Button("Previous Tab") { app.selectTab(offset: -1) }
                 .keyboardShortcut("[", modifiers: [.command, .shift])
+            Divider()
+            Button("Move Tab to New Window") { if let tab = app.activeTab { app.moveTabToNewWindow(tab) } }
+                .disabled((window?.tabs.count ?? 0) < 2)
+            Button("Merge All Windows") { app.mergeAllWindows() }
+                .disabled(app.windows.count < 2)
             Divider()
         }
     }

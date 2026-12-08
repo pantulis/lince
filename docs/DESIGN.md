@@ -113,7 +113,10 @@ struct FileItem: Identifiable, Sendable, Hashable {
 ## 7. UI layer
 
 ### Window & tabs
-- A SwiftUI `Window` scene (single window). `AppModel` holds `[TabModel]` and `selectedTabID`.
+- A SwiftUI `WindowGroup` keyed by the window model's id. SwiftUI's own restoration and external-event handling are off: Lince restores windows from its session and opens files sent to it itself (including the first window when launched to open a folder, which macOS doesn't create).
+- `AppModel` holds what's app-wide (preferences, bookmarks, operations, undo, the folder watcher) and `[WindowModel]`, front to back. `WindowModel` holds `[TabModel]`, the selected tab, layout and focus.
+- Views read their `WindowModel` from the environment, never "the active window": a drag over a background window doesn't make it key. Menu commands use `AppModel.activeWindow`.
+- The last window to close keeps its model, so the Dock icon brings it back.
 - The `TabStrip` is a custom SwiftUI view with drag-to-reorder and middle-click to close. Its styling uses Liquid Glass (`.glassEffect`).
 - Each `TabModel` owns its history stack, its current `DirectoryNode` tree (root plus expanded children), its selection and its scroll anchor.
 

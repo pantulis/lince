@@ -12,6 +12,7 @@ final class BarFolderPanels {
     private(set) var openIDs: [UUID] = []
 
     @ObservationIgnored private let app: AppModel
+    @ObservationIgnored private unowned let window: WindowModel
     @ObservationIgnored private unowned let ui: BarUI
     @ObservationIgnored private var entries: [Entry] = []
     @ObservationIgnored private var monitors: [Any] = []
@@ -28,8 +29,9 @@ final class BarFolderPanels {
         var besideRow: NSRect?
     }
 
-    init(app: AppModel, ui: BarUI) {
+    init(app: AppModel, window: WindowModel, ui: BarUI) {
         self.app = app
+        self.window = window
         self.ui = ui
     }
 
@@ -66,6 +68,7 @@ final class BarFolderPanels {
         close(from: level)
         let root = BarFolderListView(folderID: id, level: level, panels: self, ui: ui)
             .environment(app)
+            .environment(window)
         let host = NSHostingView(rootView: root)
         host.sizingOptions = []
         let panel = FolderPanel(content: host)
@@ -238,6 +241,7 @@ final class FolderPanel: NSPanel {
 
 struct BarFolderListView: View {
     @Environment(AppModel.self) private var app
+    @Environment(WindowModel.self) private var window
     let folderID: UUID
     let level: Int
     let panels: BarFolderPanels
@@ -279,7 +283,7 @@ struct BarFolderListView: View {
             PanelActionRow(title: "Open All in Tabs",
                            enabled: folder.map { !BarNodes.directLocations($0).isEmpty } ?? false) {
                 panels.closeAll()
-                if let folder { app.openAllInTabs(folder) }
+                if let folder { window.openAllInTabs(folder) }
             }
             PanelActionRow(title: "New Folder Inside…", enabled: folder != nil) {
                 ui.askName("New Folder", "") { store.newFolder(named: $0, at: .into(folderID)) }
@@ -303,6 +307,7 @@ struct BarFolderListView: View {
 
 private struct BarFolderRow: View {
     @Environment(AppModel.self) private var app
+    @Environment(WindowModel.self) private var window
     let node: BarNode
     let folderID: UUID
     let level: Int
@@ -356,7 +361,7 @@ private struct BarFolderRow: View {
                 panels.activate(node, level: level, rowRect: frame)
             } else {
                 panels.closeAll()
-                app.openBarLocation(node, inNewTab: NSEvent.modifierFlags.contains(.command))
+                window.openBarLocation(node, inNewTab: NSEvent.modifierFlags.contains(.command))
             }
         }
         .onDrag { NSItemProvider(object: (FavoritesBarView.dragPrefix + node.id.uuidString) as NSString) }
@@ -364,7 +369,7 @@ private struct BarFolderRow: View {
                 delegate: BarDropDelegate(target: node.id, container: .into(folderID), isFolder: node.isFolder,
                                           length: BarFolderListView.rowHeight, axis: .vertical, store: store, ui: ui,
                                           onSpring: node.isFolder ? { panels.springOpen(node, level: level, rowRect: frame) } : nil))
-        .contextMenu { BarItemMenu(node: node, app: app, ui: ui) }
+        .contextMenu { BarItemMenu(node: node, app: app, window: window, ui: ui) }
     }
 }
 

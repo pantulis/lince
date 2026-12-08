@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 /// Folders spring open while something is dragged over them.
 struct FavoritesBarView: View {
     @Environment(AppModel.self) private var app
+    @Environment(WindowModel.self) private var window
     @State private var ui = BarUI()
     @State private var widths: [UUID: CGFloat] = [:]
     @State private var frames: [UUID: CGRect] = [:]
@@ -49,12 +50,12 @@ struct FavoritesBarView: View {
         .contentShape(Rectangle())
         .background(WindowReader { ui.hostWindow = $0 })
         .onAppear {
-            if ui.panels == nil { ui.panels = BarFolderPanels(app: app, ui: ui) }
+            if ui.panels == nil { ui.panels = BarFolderPanels(app: app, window: window, ui: ui) }
         }
         .onDisappear { ui.panels?.closeAll() }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: .debugOpenBarFolder)) { note in
-            guard let i = note.userInfo?["index"] as? Int else { return }
+            guard app.activeWindow === window, let i = note.userInfo?["index"] as? Int else { return }
             if note.userInfo?["sub"] as? Bool == true {
                 ui.panels?.debugOpenRow(i)
             } else if store.items.indices.contains(i) {
@@ -67,7 +68,7 @@ struct FavoritesBarView: View {
                                           axis: .horizontal, store: store, ui: ui))
         .contextMenu {
             Button("New Folder…") { ui.askName("New Folder", "") { store.newFolder(named: $0) } }
-            if let url = app.activeTab?.url {
+            if let url = window.activeTab?.url {
                 Button("Add Current Folder") { store.add([url]) }
             }
         }
@@ -103,7 +104,7 @@ struct FavoritesBarView: View {
                 openPanel(node, toggle: true)
             } else {
                 ui.panels?.closeAll()
-                app.openBarLocation(node, inNewTab: NSEvent.modifierFlags.contains(.command))
+                window.openBarLocation(node, inNewTab: NSEvent.modifierFlags.contains(.command))
             }
         } label: {
             HStack(spacing: 4) {
@@ -147,7 +148,7 @@ struct FavoritesBarView: View {
                 delegate: BarDropDelegate(target: node.id, container: .end, isFolder: node.isFolder,
                                           length: widths[node.id] ?? 80, axis: .horizontal, store: store, ui: ui,
                                           onSpring: node.isFolder ? { openPanel(node, toggle: false) } : nil))
-        .contextMenu { BarItemMenu(node: node, app: app, ui: ui) }
+        .contextMenu { BarItemMenu(node: node, app: app, window: window, ui: ui) }
     }
 
     private func openPanel(_ node: BarNode, toggle: Bool) {
@@ -217,20 +218,22 @@ struct NamePrompt {
 struct BarItemMenu: View {
     let node: BarNode
     let app: AppModel
+    let window: WindowModel
     let ui: BarUI
 
     var body: some View {
         let store = app.favoritesBar
         if node.isFolder {
-            Button("Open All in Tabs") { ui.panels?.closeAll(); app.openAllInTabs(node) }
+            Button("Open All in Tabs") { ui.panels?.closeAll(); window.openAllInTabs(node) }
                 .disabled(BarNodes.directLocations(node).isEmpty)
             Button("New Folder Inside…") {
                 ui.askName("New Folder", "") { store.newFolder(named: $0, at: .into(node.id)) }
             }
         } else if let url = node.url {
-            Button("Open") { ui.panels?.closeAll(); app.openBarLocation(node, inNewTab: false) }
-            Button("Open in New Tab") { ui.panels?.closeAll(); app.openBarLocation(node, inNewTab: true) }
-            Button("Show in Enclosing Folder") { ui.panels?.closeAll(); app.revealInLince(url) }
+            Button("Open") { ui.panels?.closeAll(); window.openBarLocation(node, inNewTab: false) }
+            Button("Open in New Tab") { ui.panels?.closeAll(); window.openBarLocation(node, inNewTab: true) }
+            Button("Open in New Window") { ui.panels?.closeAll(); app.newWindow([url]) }
+            Button("Show in Enclosing Folder") { ui.panels?.closeAll(); window.revealInLince(url) }
         }
         if store.isTopLevel(node.id) {
             Button(node.isRightAligned ? "Align Left" : "Align Right") {
@@ -342,8 +345,10 @@ struct BarDropDelegate: DropDelegate {
         return p < length / 2 ? .before(target) : .after(target)
     }
 
+    /// Files, or an entry being dragged from a bar. Other text, such as a tab, doesn't belong here.
     func validateDrop(info: DropInfo) -> Bool {
-        return info.hasItemsConforming(to: [.fileURL]) || info.hasItemsConforming(to: [.plainText])
+        if info.hasItemsConforming(to: [.fileURL]) { return true }
+        return NSPasteboard(name: .drag).string(forType: .string)?.hasPrefix(FavoritesBarView.dragPrefix) == true
     }
 
     func dropEntered(info: DropInfo) { update(info) }

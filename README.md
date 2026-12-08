@@ -15,7 +15,7 @@ See [docs/SPEC.md](docs/SPEC.md) and [docs/DESIGN.md](docs/DESIGN.md).
 
 One window, from top to bottom:
 
-- **Tabs.** ⌘T opens a tab and ⌘W closes it. Each tab keeps its own back/forward history (⌘[ / ⌘]), and Lince reopens your tabs where you left them.
+- **Tabs and windows.** ⌘T opens a tab, ⌘N a window, and ⌘W closes a tab. Drag files or tabs between windows. Each tab keeps its own back/forward history (⌘[ / ⌘]), and Lince reopens your windows and tabs where you left them.
 - **Location bar.** Click any part of the path to go there, or press ⌘L to type a path, with Tab completion.
 - **Favorites bar.** Your own shortcuts to folders and files. More on it below.
 - **Sidebar.** Favorite folders, plus your disks with their free space and an eject button.
@@ -86,7 +86,7 @@ how releases are made.
 
 ## Requirements
 
-- macOS 26 Tahoe or later
+- macOS 15 Sequoia or later to run Lince
 - Xcode 26+ and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`)
 
 ## Build & run

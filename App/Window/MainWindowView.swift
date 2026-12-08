@@ -1,17 +1,49 @@
 import LinceCore
 import SwiftUI
 
-struct MainWindowView: View {
+/// A main window: finds its `WindowModel` and shows it.
+struct MainWindowScene: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openWindow) private var openWindow
+    @Binding var windowID: UUID?
+    @State private var window: WindowModel?
+
+    var body: some View {
+        Group {
+            if let window {
+                MainWindowView()
+                    .environment(window)
+                    .background(WindowReader { if let nsWindow = $0 { window.bind(nsWindow) } })
+                    // Names the window in the Window menu and Mission Control.
+                    .navigationTitle(window.activeTab?.title ?? "Lince")
+            } else {
+                Color.clear
+            }
+        }
+        .frame(minWidth: 820, minHeight: 480)
+        .onAppear {
+            app.openViewOptions = { [openWindow] in openWindow(id: "viewOptions") }
+            let model = app.windowAppeared(window?.id ?? windowID)
+            window = model
+            windowID = model.id
+        }
+    }
+}
+
+struct MainWindowView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(WindowModel.self) private var window
+    #if DEBUG
+    @Environment(\.openWindow) private var openWindow
+    #endif
 
     var body: some View {
         VStack(spacing: 0) {
             TabStripView()
-            if let tab = app.activeTab {
+            if let tab = window.activeTab {
                 ToolbarView(tab: tab)
                     .zIndex(5)
-                if app.prefs.favoritesBarVisible {
+                if window.favoritesBarVisible {
                     FavoritesBarView()
                 }
                 Divider()
@@ -21,50 +53,46 @@ struct MainWindowView: View {
                 }
             }
             HStack(spacing: 0) {
-                if app.prefs.sidebarVisible {
+                if window.sidebarVisible {
                     SidebarView()
-                        .frame(width: app.prefs.sidebarWidth)
+                        .frame(width: window.sidebarWidth)
                         .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .fill(PanelBackground.sidebar))
                         .padding(8)
                         .transition(.move(edge: .leading).combined(with: .opacity))
-                    ResizeHandle(width: Binding(get: { app.prefs.sidebarWidth }, set: { app.prefs.sidebarWidth = $0 }),
+                    ResizeHandle(width: Binding(get: { window.sidebarWidth }, set: { window.sidebarWidth = $0 }),
                                  range: 160...360, edge: .leading,
-                                 collapse: { app.setSidebarVisible(false) })
+                                 collapse: { window.setSidebarVisible(false) })
                 } else {
                     // Drag from the window's left edge to bring the sidebar back.
-                    RevealHandle(edge: .leading) { app.setSidebarVisible(true) }
+                    RevealHandle(edge: .leading) { window.setSidebarVisible(true) }
                 }
                 content
-                if app.prefs.inspectorVisible, let tab = app.activeTab {
-                    ResizeHandle(width: Binding(get: { app.prefs.inspectorWidth }, set: { app.prefs.inspectorWidth = $0 }),
+                if window.inspectorVisible, let tab = window.activeTab {
+                    ResizeHandle(width: Binding(get: { window.inspectorWidth }, set: { window.inspectorWidth = $0 }),
                                  range: 240...480, edge: .trailing)
                     Divider()
                     InspectorView(tab: tab)
-                        .frame(width: app.prefs.inspectorWidth)
+                        .frame(width: window.inspectorWidth)
                         .background(PanelBackground.inspector)
                 }
             }
         }
         .ignoresSafeArea(.container, edges: .top)
-        .frame(minWidth: 820, minHeight: 480)
         .background(Color(nsColor: .controlBackgroundColor))
-        .sheet(item: Binding(get: { app.operations.currentConflict }, set: { _ in })) { request in
+        .sheet(item: Binding(get: { app.operations.conflict(for: window) }, set: { _ in })) { request in
             ConflictSheet(request: request)
+                .environment(app)
         }
-        .sheet(isPresented: Binding(get: { app.showFullDiskAccessSheet }, set: { app.showFullDiskAccessSheet = $0 })) {
+        .sheet(isPresented: Binding(get: { window.showFullDiskAccessSheet }, set: { window.showFullDiskAccessSheet = $0 })) {
             FullDiskAccessSheet()
+                .environment(app)
+                .environment(window)
         }
-        .sheet(isPresented: Binding(get: { app.showCLIInstaller }, set: { app.showCLIInstaller = $0 })) {
+        .sheet(isPresented: Binding(get: { window.showCLIInstaller }, set: { window.showCLIInstaller = $0 })) {
             CLIInstallView()
-        }
-        .onAppear {
-            app.openMainWindow = { [openWindow] in openWindow(id: "main") }
-            app.openViewOptions = { [openWindow] in openWindow(id: "viewOptions") }
-            app.start()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
-            app.saveSession()
+                .environment(app)
+                .environment(window)
         }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: .debugOpenWindow)) { note in
@@ -76,13 +104,13 @@ struct MainWindowView: View {
     private var content: some View {
         VStack(spacing: 0) {
             ZStack {
-                ForEach(app.tabs) { tab in
-                    let active = tab.id == app.activeTab?.id
+                ForEach(window.tabs) { tab in
+                    let active = tab.id == window.activeTab?.id
                     FileListContainer(tab: tab, isActive: active && tab.spotlight == nil)
                         .opacity(active && tab.spotlight == nil ? 1 : 0)
                         .allowsHitTesting(active && tab.spotlight == nil)
                 }
-                if let tab = app.activeTab, let search = tab.spotlight {
+                if let tab = window.activeTab, let search = tab.spotlight {
                     SearchResultsView(tab: tab, search: search)
                 }
             }
@@ -94,12 +122,12 @@ struct MainWindowView: View {
 }
 
 struct StatusBarView: View {
-    @Environment(AppModel.self) private var app
+    @Environment(WindowModel.self) private var window
     @State private var available: Int64?
 
     var body: some View {
         HStack {
-            if let tab = app.activeTab {
+            if let tab = window.activeTab {
                 Text(summary(tab))
                     .task(id: tab.url) {
                         let url = tab.url

@@ -19,18 +19,21 @@ It runs **alongside** Finder as a standalone app. It does not try to replace the
 
 | Item | Decision |
 |---|---|
-| Minimum OS | macOS 26 Tahoe (Liquid Glass) |
+| Minimum OS | macOS 15 Sequoia (Apple Silicon and Intel, one download each) |
 | Distribution | Personal / Developer ID, notarized |
 | Sandbox | **No.** The app needs full file system access |
 | Permissions | The user grants Full Disk Access, with in-app guidance on first launch |
 
 ## 3. Window & tabs
 
-- **A single main window** with a **custom tab strip** (not native NSWindow tabbing).
-- Tabs: new (⌘T), close (⌘W), reopen closed (⇧⌘T), next/previous (⌃Tab / ⌃⇧Tab, ⇧⌘] / ⇧⌘[), reorder by dragging, open a folder in a new tab (⌘-double-click or ⌘-click in the sidebar).
+- **Any number of windows** (⌘N, close with ⇧⌘W), each with a **custom tab strip** (not native NSWindow tabbing).
+- A tab moves to another window by dragging it onto that window's tab strip. **Move Tab to New Window** and **Merge All Windows** are in the Window menu. Dragging a tab out of every window to make a new one is not supported yet.
+- Files drag between windows with the same rules as within one. A name conflict is asked about in the window the items were dropped on.
+- Folders opened from outside (the `lince` command, `open -a`, the Dock icon) open in a new window.
+- Tabs: new (⌘T), close (⌘W), reopen closed tab or window (⇧⌘T), next/previous (⌃Tab / ⌃⇧Tab, ⇧⌘] / ⇧⌘[), reorder by dragging, open a folder in a new tab (⌘-double-click or ⌘-click in the sidebar).
 - Each tab has its own **back/forward history** (⌘[ / ⌘]).
-- **Session restore:** on relaunch, Lince restores every tab with its path, history, selection, scroll position and expanded outline rows. If a path no longer exists, the tab falls back to the nearest existing ancestor.
-- Layout: sidebar | file list | inspector. The sidebar and inspector can each be collapsed. Panel widths persist.
+- **Session restore:** on relaunch, Lince restores every window (position and panels) and every tab with its path, history, selection, scroll position and expanded outline rows. If a path no longer exists, the tab falls back to the nearest existing ancestor.
+- Layout: sidebar | file list | inspector. The sidebar, inspector and favorites bar can each be hidden. Each window has its own layout and panel widths; a new window copies the front one.
 
 ## 4. Navigation
 
@@ -104,6 +107,9 @@ Plus **type-to-select**. **Custom user-defined shortcuts** come later, but the c
 - **Name conflicts:** a Finder-like dialog with **Replace / Skip / Keep Both / Merge** (Merge is for folders) and an **"Apply to all"** checkbox. A conflict pauses only the job that hit it.
 - **Multi-level undo** (⌘Z / ⇧⌘Z) for rename, move, copy, new folder, duplicate and trash. Undoing a trash puts the item back. Permanent delete can't be undone (the confirmation dialog says so).
 - Trash goes through the system, so Finder's **Put Back** keeps working.
+- The sidebar ends with the **Trash**, with empty and full icons. Items dragged onto it are moved to the Trash. While a window shows the Trash, its row is replaced by an **Empty Trash** button. Clicking it shows `~/.Trash`; **Empty Trash…** in its context menu permanently deletes, after confirmation, what's in it and in the user's trash folders on local disks.
+- In a trash folder, **Put Back** (⌘⌫, File menu, context menu) returns items using the locations macOS records in the folder's `.DS_Store`. It never replaces an existing item, and recreates a missing folder.
+- Moving to the Trash is confirmed first, and plays Finder's Trash sound (unless interface sound effects are off).
 - Errors (permissions, disk full, file in use) are reported per item, with Retry / Skip. One error never aborts the whole job silently.
 - APFS clone copies are used whenever the source and destination volumes allow it.
 

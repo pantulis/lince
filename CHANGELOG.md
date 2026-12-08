@@ -5,6 +5,36 @@ GitHub and in the update window (see [docs/RELEASING.md](docs/RELEASING.md)).
 
 ## [Unreleased]
 
+### Added
+
+- **Multiple windows.** ⌘N opens a new one and ⇧⌘W closes it. Put two folders side by side and
+  drag files between them, with the same move and copy rules as within a window.
+- **Move tabs between windows** by dragging them onto another window's tab bar, or with
+  **Move Tab to New Window** and **Merge All Windows** in the Window menu. A tab's right-click
+  menu also has **Move Tab to Window**, listing your other windows. Pausing over a
+  window while dragging a tab brings it to the front.
+- **The Trash is at the bottom of the sidebar**, showing whether it's empty. Click it to see
+  what's inside, drag items onto it to trash them, or right-click it to empty it. While you're looking in the
+  Trash, it becomes an **Empty Trash** button.
+- **Put Back** (⌘⌫ or right-click, in the Trash) returns items to where they were.
+- Lince now asks before moving items to the Trash, and plays Finder's Trash sound.
+- **Open in New Window** for folders in the list, sidebar, favorites bar and location bar.
+- Each window keeps its own sidebar, inspector and favorites bar, and Lince reopens all your
+  windows where you left them. ⇧⌘T also reopens a closed window.
+
+### Changed
+
+- Folders opened with the `lince` command, `open -a` or the Dock icon now open in a new window.
+
+### Fixed
+
+- Dragging a tab moved the window instead of the tab.
+- ⌥⌘-dragging from the file list now makes an alias, with the arrow on the pointer. It made a
+  copy before.
+- Opening an alias to a folder now shows the folder in Lince, not in Finder.
+- Aliases and symbolic links show their original's icon with an arrow, in the list and while
+  dragging.
+
 ## [0.3.0] - 2026-12-07
 
 ### Added

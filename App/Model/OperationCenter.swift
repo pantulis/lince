@@ -35,11 +35,33 @@ final class FileJob: Identifiable {
 
 /// A conflict waiting for the user, with the continuation the worker is suspended on.
 struct ConflictRequest: Identifiable {
-    let id = UUID()
+    let id: UUID
     let conflict: Conflict
     let jobTitle: String
     let remainingHint: Int
+    /// The window the operation was started in or dropped on, which asks the question.
+    let windowID: UUID?
     let resume: (ConflictResolution, Bool) -> Void
+}
+
+/// The sounds Finder makes when something goes to the Trash, and when the Trash is emptied.
+private enum TrashSound {
+    private static let moveToTrash = load("move to trash")
+    private static let emptyTrash = load("empty trash")
+
+    private static func load(_ name: String) -> NSSound? {
+        NSSound(contentsOfFile:
+            "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/finder/\(name).aif",
+            byReference: true)
+    }
+
+    static func play(emptying: Bool = false) {
+        let sound = emptying ? emptyTrash : moveToTrash
+        // System Settings › Sound › "Play user interface sound effects".
+        guard UserDefaults.standard.object(forKey: "com.apple.sound.uiaudio.enabled") as? Bool ?? true else { return }
+        sound?.stop()
+        sound?.play()
+    }
 }
 
 /// Runs file operations: one serial lane per destination volume, lanes in parallel.
@@ -63,7 +85,13 @@ final class OperationCenter {
         return active.map(\.fraction).reduce(0, +) / Double(active.count)
     }
 
-    var currentConflict: ConflictRequest? { conflicts.first }
+    /// The conflict `window` should be asking about. If its own window is gone, the active one asks.
+    func conflict(for window: WindowModel) -> ConflictRequest? {
+        conflicts.first { request in
+            let owner = app?.windows.first { $0.id == request.windowID && $0.isOpen } ?? app?.activeWindow
+            return owner === window
+        }
+    }
 
     func clearFinished() {
         jobs.removeAll { !$0.state.isActive }
@@ -71,13 +99,13 @@ final class OperationCenter {
 
     // MARK: Public operations
 
-    func transfer(_ urls: [URL], to destination: URL, move: Bool) {
+    func transfer(_ urls: [URL], to destination: URL, move: Bool, window: WindowModel? = nil) {
         let sources = urls.filter { $0.standardizedFileURL != destination.standardizedFileURL }
         guard !sources.isEmpty else { return }
         let what = Self.describe(sources)
         let job = FileJob(title: "\(move ? "Moving" : "Copying") \(what) to “\(TabModel.displayName(destination))”",
                           symbol: move ? "arrow.right.doc.on.clipboard" : "doc.on.doc")
-        let handler = conflictHandler(for: job)
+        let handler = conflictHandler(for: job, windowID: (window ?? app?.activeWindow)?.id)
         enqueue(job, lane: Self.laneKey(destination)) { [weak self] in
             let outcome = await FileOperationEngine.transfer(sources, to: destination, move: move, progress: job.progress,
                                                              resolve: handler)
@@ -99,17 +127,17 @@ final class OperationCenter {
                         if !replaced.isEmpty { self?.restore(replaced.map { ($0.trashed, $0.original) }, title: "Restoring replaced items") }
                     }
                 }
-                self.selectInActiveTab(results.map(\.to), ifIn: destination)
+                self.app?.selectWhenListed(results.map(\.to), in: destination)
             }
             return outcome
         }
     }
 
     /// Carries out a drop decided by `DropPolicy`.
-    func drop(_ urls: [URL], to destination: URL, action: DropAction) {
+    func drop(_ urls: [URL], to destination: URL, action: DropAction, window: WindowModel?) {
         switch action {
-        case .move: transfer(urls, to: destination, move: true)
-        case .copy: transfer(urls, to: destination, move: false)
+        case .move: transfer(urls, to: destination, move: true, window: window)
+        case .copy: transfer(urls, to: destination, move: false, window: window)
         case .alias: makeAliases(urls, in: destination)
         }
     }
@@ -121,24 +149,105 @@ final class OperationCenter {
             let created = try Aliases.make(urls, in: folder)
             app?.refresh(directories: [folder])
             registerUndo("Make Alias") { [weak self] in self?.trash(created, registerUndo: false) }
-            selectInActiveTab(created, ifIn: folder)
+            app?.selectWhenListed(created, in: folder)
         } catch {
             present(error)
         }
     }
 
-    func trash(_ urls: [URL], registerUndo: Bool = true) {
+    /// `registerUndo` is false when undoing another operation: nothing is asked and no sound
+    /// plays. Otherwise the user asked for this, so it's confirmed first.
+    /// The question is a sheet on `window` (by default the front one).
+    func trash(_ urls: [URL], registerUndo: Bool = true, window: WindowModel? = nil) {
         guard !urls.isEmpty else { return }
+        guard registerUndo else {
+            performTrash(urls, registerUndo: false)
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = urls.count == 1
+            ? "Move “\(urls[0].lastPathComponent)” to the Trash?"
+            : "Move \(urls.count) items to the Trash?"
+        alert.informativeText = "You can undo this with ⌘Z."
+        alert.addButton(withTitle: "Move to Trash")
+        alert.addButton(withTitle: "Cancel")
+        ask(alert, in: window) { [weak self] in self?.performTrash(urls, registerUndo: true) }
+    }
+
+    /// Runs `action` if the first button is chosen. A sheet rather than `runModal()`: a modal
+    /// dialog opened as a drag ends is dismissed at once, unseen.
+    private func ask(_ alert: NSAlert, in window: WindowModel?, then action: @escaping @MainActor () -> Void) {
+        guard let parent = (window ?? app?.activeWindow)?.nsWindow else {
+            if alert.runModal() == .alertFirstButtonReturn { action() }
+            return
+        }
+        parent.makeKeyAndOrderFront(nil)
+        alert.beginSheetModal(for: parent) { response in
+            if response == .alertFirstButtonReturn { action() }
+        }
+    }
+
+    private func performTrash(_ urls: [URL], registerUndo: Bool) {
         let job = FileJob(title: "Moving \(Self.describe(urls)) to the Trash", symbol: "trash")
         enqueue(job, lane: Self.laneKey(urls[0])) { [weak self] in
             let outcome = await FileOperationEngine.trashItems(urls, progress: job.progress)
             self?.app?.refresh(directories: urls.map { $0.deletingLastPathComponent() })
             if registerUndo, !outcome.results.isEmpty {
+                TrashSound.play()
                 let pairs = outcome.results.map { (current: $0.to, original: $0.from) }
                 self?.registerUndo("Move to Trash") { [weak self] in
                     self?.restore(pairs, title: "Putting back")
                 }
             }
+            return outcome
+        }
+    }
+
+    /// Moves trashed items back where they came from.
+    func putBack(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        let job = FileJob(title: "Putting back \(Self.describe(urls))", symbol: "arrow.uturn.backward")
+        enqueue(job, lane: Self.laneKey(urls[0])) { [weak self] in
+            let outcome = await Task.detached { PutBack.putBack(urls) }.value
+            self?.app?.refresh(directories: (outcome.results.flatMap { [$0.from, $0.to] }).map { $0.deletingLastPathComponent() })
+            let restored = outcome.results.map(\.to)
+            if !restored.isEmpty {
+                self?.registerUndo("Put Back") { [weak self] in self?.trash(restored, registerUndo: false) }
+            }
+            return outcome
+        }
+    }
+
+    /// Permanently deletes everything in the user's trash folders, after asking.
+    func emptyTrash(window: WindowModel? = nil) {
+        guard let app else { return }
+        let directories = app.trash.directories(volumes: app.volumes.volumes)
+        let found = TrashBin.contents(of: directories)
+        guard !found.items.isEmpty else {
+            if !found.unreadable.isEmpty {
+                present(LinceError.message("Lince needs Full Disk Access to empty the Trash. You can allow it in System Settings › Privacy & Security."))
+            }
+            return
+        }
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = found.items.count == 1
+            ? "Permanently erase the item in the Trash?"
+            : "Permanently erase the \(found.items.count) items in the Trash?"
+        alert.informativeText = "You can't undo this action."
+        alert.addButton(withTitle: "Empty Trash")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons[0].hasDestructiveAction = true
+        // Only what was counted in the question; anything trashed since stays.
+        ask(alert, in: window) { [weak self] in self?.erase(found.items, in: directories) }
+    }
+
+    private func erase(_ items: [URL], in directories: [URL]) {
+        let job = FileJob(title: "Emptying the Trash", symbol: "trash.slash")
+        enqueue(job, lane: Self.laneKey(items[0])) { [weak self] in
+            let outcome = await FileOperationEngine.deleteItems(items, progress: job.progress)
+            self?.app?.refresh(directories: directories)
+            if !outcome.results.isEmpty { TrashSound.play(emptying: true) }
             return outcome
         }
     }
@@ -174,19 +283,19 @@ final class OperationCenter {
             let created = outcome.results.map(\.to)
             if !created.isEmpty {
                 self.registerUndo("Duplicate") { [weak self] in self?.trash(created, registerUndo: false) }
-                self.selectInActiveTab(created, ifIn: dirs[0])
+                self.app?.selectWhenListed(created, in: dirs[0])
             }
             return outcome
         }
     }
 
     /// Creates "untitled folder" and starts renaming it.
-    func newFolder(in parent: URL) {
+    func newFolder(in parent: URL, window: WindowModel? = nil) {
         do {
             let url = try FileOperationEngine.createFolder(in: parent)
             registerUndo("New Folder") { [weak self] in self?.trash([url], registerUndo: false) }
             app?.refresh(directories: [parent])
-            if let tab = app?.activeTab, tab.url == parent {
+            if let tab = (window ?? app?.activeWindow)?.activeTab, tab.url == parent {
                 tab.listController?.selectAndRename(url)
             }
         } catch {
@@ -242,7 +351,7 @@ final class OperationCenter {
             }.value
             if status == 0 {
                 outcome.results = [(first, target)]
-                self?.selectInActiveTab([target], ifIn: dir)
+                self?.app?.selectWhenListed([target], in: dir)
             } else {
                 outcome.errors = [ItemError(url: first, message: "Compression failed.")]
             }
@@ -318,7 +427,7 @@ final class OperationCenter {
         }
     }
 
-    private func conflictHandler(for job: FileJob) -> FileOperationEngine.ConflictHandler {
+    private func conflictHandler(for job: FileJob, windowID: UUID?) -> FileOperationEngine.ConflictHandler {
         { [weak self] conflict in
             await withCheckedContinuation { (cont: CheckedContinuation<(ConflictResolution, applyToAll: Bool), Never>) in
                 Task { @MainActor in
@@ -327,8 +436,10 @@ final class OperationCenter {
                         return
                     }
                     job.state = .waiting
-                    let request = ConflictRequest(conflict: conflict, jobTitle: job.title, remainingHint: 0) { [weak self] r, all in
-                        self?.conflicts.removeFirst()
+                    let id = UUID()
+                    let request = ConflictRequest(id: id, conflict: conflict, jobTitle: job.title, remainingHint: 0,
+                                                  windowID: windowID) { [weak self] r, all in
+                        self?.conflicts.removeAll { $0.id == id }
                         job.state = .running
                         cont.resume(returning: (r, all))
                     }
@@ -362,11 +473,6 @@ final class OperationCenter {
             let drop = Set(finished.suffix(finished.count - 10).map(\.id))
             jobs.removeAll { drop.contains($0.id) }
         }
-    }
-
-    private func selectInActiveTab(_ urls: [URL], ifIn dir: URL) {
-        guard let tab = app?.activeTab, tab.url.standardizedFileURL == dir.standardizedFileURL else { return }
-        tab.pendingSelection = urls
     }
 
     func present(_ error: Error) {

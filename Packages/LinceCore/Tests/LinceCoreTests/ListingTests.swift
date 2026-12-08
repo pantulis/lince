@@ -77,6 +77,39 @@ final class Fixture {
         #expect(elapsed < .seconds(2))
     }
 
+    @Test func tellsFinderAliasesFromFilesAndSymlinks() async throws {
+        let fx = try Fixture()
+        let original = try fx.file("original.txt")
+        let folder = try fx.dir("folder")
+        _ = try Aliases.make([original, folder], in: fx.root)
+        try FileManager.default.createSymbolicLink(at: fx.root.appendingPathComponent("link"), withDestinationURL: original)
+
+        let items = try await DirectoryLister.list(fx.root)
+        let aliases = items.filter(\.isAlias).map(\.name).sorted()
+        #expect(aliases == ["folder alias", "original.txt alias"])
+        #expect(items.first { $0.name == "link" }?.isSymlink == true)
+        // The single-item path (search results, refreshes) agrees.
+        for item in items {
+            #expect(try FileItem(url: item.url).isAlias == item.isAlias, "\(item.name)")
+        }
+    }
+
+    @Test func findsTheOriginalOfAliasesAndLinks() throws {
+        let fx = try Fixture()
+        let folder = try fx.dir("folder")
+        let file = try fx.file("file.txt")
+        let alias = try Aliases.make([folder], in: fx.root)[0]
+        let link = fx.root.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        let same = { (a: URL, b: URL) in a.resolvingSymlinksInPath().path == b.resolvingSymlinksInPath().path }
+
+        #expect(same(Aliases.original(of: alias), folder))
+        #expect(same(Aliases.original(of: link), file))
+        #expect(Aliases.original(of: file) == file)
+        try FileManager.default.removeItem(at: folder)
+        #expect(Aliases.original(of: alias) == alias)
+    }
+
     @Test func missingDirectoryThrows() async {
         await #expect(throws: LinceError.self) {
             _ = try await DirectoryLister.list(URL(fileURLWithPath: "/nonexistent-\(UUID())"))

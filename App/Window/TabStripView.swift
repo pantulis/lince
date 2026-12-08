@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 /// Custom tab strip in the title bar row (traffic lights sit to its left).
 struct TabStripView: View {
     @Environment(AppModel.self) private var app
+    @Environment(WindowModel.self) private var window
     @State private var hovered: UUID?
     /// Tab being dragged over: a tab drag shows an insertion line, a file drag highlights the tab.
     @State private var dropTarget: UUID?
@@ -12,14 +13,16 @@ struct TabStripView: View {
 
     static let dragPrefix = "lince-tab:"
 
+    private var pointerOverTab: Bool { window.tabs.contains { $0.id == hovered } }
+
     var body: some View {
         HStack(spacing: 4) {
-            Color.clear.frame(width: 76) // traffic lights
-            ForEach(app.tabs) { tab in
+            Color.clear.frame(width: 76).background(WindowDragArea()) // traffic lights
+            ForEach(window.tabs) { tab in
                 tabButton(tab)
             }
             Button {
-                app.newTabFromCurrent()
+                window.newTabFromCurrent()
             } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 12, weight: .medium))
@@ -29,17 +32,30 @@ struct TabStripView: View {
             .buttonStyle(.borderless)
             .help("New Tab (⌘T)")
             .accessibilityLabel("New tab")
-            Spacer(minLength: 20)
+            // Only empty space moves the window: behind a tab, it would take the tab's drag.
+            Color.clear
+                .frame(minWidth: 20, maxWidth: .infinity)
+                .background(WindowDragArea())
+                .layoutPriority(-1)
         }
         .padding(.horizontal, 8)
         .frame(height: 40)
-        .background(WindowDragArea())
+        // The strip is in the title bar, where macOS moves the window on any drag, before the tab
+        // sees it. So the window is immovable while the pointer is on a tab, and only then.
+        .onChange(of: pointerOverTab) { window.nsWindow?.isMovable = !pointerOverTab }
         // Dropped on the strip itself (not on a tab): folders open in new tabs, a tab moves to the end.
-        .onDrop(of: [.fileURL, .plainText], delegate: StripDropDelegate(app: app))
+        .onDrop(of: [.fileURL, .plainText], delegate: StripDropDelegate(app: app, window: window))
+    }
+
+    /// A window in a menu: the folder it's showing, and how many tabs it has if more than one.
+    private static func menuTitle(_ window: WindowModel) -> String {
+        guard let url = window.activeTab?.url else { return "Window" }
+        let path = PathTitle.full(url)
+        return window.tabs.count > 1 ? "\(path) (\(window.tabs.count) tabs)" : path
     }
 
     private func tabButton(_ tab: TabModel) -> some View {
-        let selected = tab.id == app.activeTab?.id
+        let selected = tab.id == window.activeTab?.id
         return HStack(spacing: 6) {
             Image(nsImage: IconCache.shared.icon(forPath: tab.url.path))
                 .resizable()
@@ -49,9 +65,9 @@ struct TabStripView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 0)
-            if hovered == tab.id || selected, app.tabs.count > 1 {
+            if hovered == tab.id || selected, window.tabs.count > 1 {
                 Button {
-                    app.closeTab(tab)
+                    window.closeTab(tab)
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 9, weight: .bold))
@@ -84,14 +100,17 @@ struct TabStripView: View {
             }
         }
         .contentShape(RoundedRectangle(cornerRadius: 8))
-        .onTapGesture { app.selectedTabID = tab.id }
+        .onTapGesture { window.selectedTabID = tab.id }
         .onHover { hovered = $0 ? tab.id : (hovered == tab.id ? nil : hovered) }
         .help(PathTitle.full(tab.url))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-        .onDrag { NSItemProvider(object: (Self.dragPrefix + tab.id.uuidString) as NSString) }
+        .onDrag {
+            TabDragRaiser.shared.start(app)
+            return NSItemProvider(object: (Self.dragPrefix + tab.id.uuidString) as NSString)
+        }
         .onDrop(of: [.fileURL, .plainText], delegate: TabDropDelegate(
-            tab: tab, app: app, spring: spring,
+            tab: tab, app: app, window: window, spring: spring,
             onTabTarget: { targeted in
                 if targeted { if dropTarget != tab.id { dropTarget = tab.id } } else if dropTarget == tab.id { dropTarget = nil }
             },
@@ -99,14 +118,72 @@ struct TabStripView: View {
                 if targeted { if fileDropTarget != tab.id { fileDropTarget = tab.id } } else if fileDropTarget == tab.id { fileDropTarget = nil }
             }))
         .contextMenu {
-            Button("New Tab") { app.newTabFromCurrent() }
-            Button("Close Tab") { app.closeTab(tab) }
+            Button("New Tab") { window.newTabFromCurrent() }
+            Button("Close Tab") { window.closeTab(tab) }
             Button("Close Other Tabs") {
-                for other in app.tabs where other.id != tab.id { app.closeTab(other) }
+                for other in window.tabs where other.id != tab.id { window.closeTab(other) }
             }
-            .disabled(app.tabs.count < 2)
+            .disabled(window.tabs.count < 2)
+            Button("Move Tab to New Window") { app.moveTabToNewWindow(tab) }
+                .disabled(window.tabs.count < 2)
+            let others = app.windows.filter { $0 !== window && $0.isOpen }
+            Menu("Move Tab to Window") {
+                ForEach(others) { other in
+                    Button(Self.menuTitle(other)) { app.moveTab(tab.id, to: other, before: nil) }
+                }
+            }
+            .disabled(others.isEmpty)
             Divider()
             Button("Copy as Pathname") { app.copyPaths([tab.url]) }
+        }
+    }
+}
+
+/// While a tab is dragged, a window it pauses over comes to the front, so that a tab bar hidden
+/// behind the window the drag started in can be reached.
+///
+/// It follows the pointer rather than relying on drop targets: any visible part of a window
+/// counts, including the parts that don't accept tabs.
+private final class TabDragRaiser {
+    static let shared = TabDragRaiser()
+
+    private var timer: Timer?
+    private weak var hovered: NSWindow?
+    private var since = Date.distantPast
+
+    func start(_ app: AppModel) {
+        stop()
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.check(app) }
+        }
+        // Common modes: the default one doesn't run during a drag.
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private func stop() {
+        timer?.invalidate()
+        timer = nil
+        hovered = nil
+    }
+
+    private func check(_ app: AppModel) {
+        guard NSEvent.pressedMouseButtons & 1 != 0 else {
+            stop()
+            return
+        }
+        let point = NSEvent.mouseLocation
+        let mains = app.windows.compactMap(\.nsWindow)
+        // Front to back, so a covered part of a window doesn't count.
+        let under = NSApp.orderedWindows.first { window in
+            window.isVisible && window.frame.contains(point) && mains.contains { $0 === window }
+        }
+        if under !== hovered {
+            hovered = under
+            since = Date()
+        } else if let under, Date().timeIntervalSince(since) >= 0.35,
+                  NSApp.orderedWindows.first(where: { window in mains.contains { $0 === window } }) !== under {
+            under.orderFront(nil)
         }
     }
 }
@@ -121,10 +198,11 @@ private func draggedTabID() -> UUID? {
 
 /// A tab as a drop target. Files go into the tab's folder (Finder's move/copy/alias rules), and
 /// resting on the tab during the drag switches to it, so you can drop into a subfolder.
-/// A dragged tab is moved before this one.
+/// A dragged tab, from this window or another one, is moved before this one.
 private struct TabDropDelegate: DropDelegate {
     let tab: TabModel
     let app: AppModel
+    let window: WindowModel
     let spring: SpringLoader
     let onTabTarget: (Bool) -> Void
     let onFileTarget: (Bool) -> Void
@@ -142,9 +220,9 @@ private struct TabDropDelegate: DropDelegate {
         }
         let urls = FileDrag.urls()
         guard !urls.isEmpty else { return DropProposal(operation: .forbidden) }
-        if app.activeTab?.id != tab.id {
-            let tab = tab, app = app
-            spring.arm(tab.id) { app.selectedTabID = tab.id }
+        if window.activeTab?.id != tab.id {
+            let tab = tab, window = window
+            spring.arm(tab.id) { window.selectedTabID = tab.id }
         }
         let action = FileDrag.action(urls, to: tab.url)
         onFileTarget(action != nil)
@@ -161,12 +239,12 @@ private struct TabDropDelegate: DropDelegate {
         dropExited(info: info)
         if let id = draggedTabID() {
             guard id != tab.id else { return false }
-            app.moveTab(id, before: tab.id)
+            app.moveTab(id, to: window, before: tab.id)
             return true
         }
         let urls = FileDrag.urls()
         guard let action = FileDrag.action(urls, to: tab.url) else { return false }
-        app.operations.drop(urls, to: tab.url, action: action)
+        app.operations.drop(urls, to: tab.url, action: action, window: window)
         return true
     }
 }
@@ -175,6 +253,7 @@ private struct TabDropDelegate: DropDelegate {
 /// the file selected), and a dragged tab moves to the end.
 private struct StripDropDelegate: DropDelegate {
     let app: AppModel
+    let window: WindowModel
 
     func validateDrop(info: DropInfo) -> Bool {
         info.hasItemsConforming(to: [.fileURL]) || info.hasItemsConforming(to: [.plainText])
@@ -187,12 +266,12 @@ private struct StripDropDelegate: DropDelegate {
 
     func performDrop(info: DropInfo) -> Bool {
         if let id = draggedTabID() {
-            app.moveTab(id, before: nil)
+            app.moveTab(id, to: window, before: nil)
             return true
         }
         let urls = FileDrag.urls()
         guard !urls.isEmpty else { return false }
-        app.open(urls)
+        window.openTabs(urls)
         return true
     }
 }

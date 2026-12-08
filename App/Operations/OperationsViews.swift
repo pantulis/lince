@@ -186,6 +186,7 @@ struct ConflictSheet: View {
 /// First-run explanation of Full Disk Access.
 struct FullDiskAccessSheet: View {
     @Environment(AppModel.self) private var app
+    @Environment(WindowModel.self) private var window
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -198,13 +199,13 @@ struct FullDiskAccessSheet: View {
             HStack {
                 Button("Not Now") {
                     app.prefs.remindFullDiskAccess = false
-                    app.showFullDiskAccessSheet = false
+                    window.showFullDiskAccessSheet = false
                 }
                 Spacer()
                 Button("Open System Settings") {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
                     app.prefs.remindFullDiskAccess = false
-                    app.showFullDiskAccessSheet = false
+                    window.showFullDiskAccessSheet = false
                 }
                 .keyboardShortcut(.defaultAction)
             }

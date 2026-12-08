@@ -44,7 +44,7 @@ lince_scanner *lince_scanner_open(const char *path, int *out_errno) {
     s->fd = fd;
     s->al.bitmapcount = ATTR_BIT_MAP_COUNT;
     s->al.commonattr = ATTR_CMN_RETURNED_ATTRS | ATTR_CMN_NAME | ATTR_CMN_ERROR | ATTR_CMN_FSID |
-                       ATTR_CMN_OBJTYPE | ATTR_CMN_CRTIME | ATTR_CMN_MODTIME | ATTR_CMN_FLAGS |
+                       ATTR_CMN_OBJTYPE | ATTR_CMN_CRTIME | ATTR_CMN_MODTIME | ATTR_CMN_FNDRINFO | ATTR_CMN_FLAGS |
                        ATTR_CMN_FILEID | ATTR_CMN_ADDEDTIME;
     s->al.dirattr = ATTR_DIR_ENTRYCOUNT;
     s->al.fileattr = ATTR_FILE_TOTALSIZE | ATTR_FILE_ALLOCSIZE;
@@ -69,6 +69,7 @@ static void parse_entry(char *entry, lince_entry *e) {
     e->fsid0 = e->fsid1 = 0;
     e->totalsize = e->allocsize = 0;
     e->entrycount = 0;
+    e->is_alias = 0;
 
     char *p = entry + sizeof(uint32_t); /* skip length */
     attribute_set_t ret;
@@ -111,6 +112,13 @@ static void parse_entry(char *entry, lince_entry *e) {
     if (ret.commonattr & ATTR_CMN_MODTIME) {
         read_ts(&p, &e->modtime_sec, &e->modtime_nsec);
         e->valid |= LINCE_HAS_MODTIME;
+    }
+    if (ret.commonattr & ATTR_CMN_FNDRINFO) {
+        /* 32 bytes. For a file, the big-endian Finder flags are at offset 8; 0x8000 is kIsAlias.
+           For a folder those bytes mean something else. */
+        const uint8_t *info = (const uint8_t *)p;
+        e->is_alias = e->objtype == VREG && (info[8] & 0x80) != 0;
+        p += 32;
     }
     if (ret.commonattr & ATTR_CMN_FLAGS) {
         uint32_t fl;

@@ -42,7 +42,11 @@ struct SearchResultsView: View {
             Button("Show in Enclosing Folder") { if let u = urls.first { tab.navigate(to: u) } }
             Button("Copy as Pathname") { app.copyPaths(urls) }
             Divider()
-            Button("Move to Trash") { app.operations.trash(urls) }
+            if TrashMonitor.areTrashed(Array(urls)) {
+                Button("Put Back") { app.operations.putBack(Array(urls)) }
+            } else {
+                Button("Move to Trash") { app.operations.trash(urls) }
+            }
         } primaryAction: { ids in
             let urls = urls(for: ids)
             if NSEvent.modifierFlags.contains(.command), let u = urls.first {

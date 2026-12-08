@@ -4,6 +4,7 @@ import SwiftUI
 /// Breadcrumb at rest; an editable path field with Tab completion on ⌘L / ⇧⌘G.
 struct LocationBarView: View {
     @Environment(AppModel.self) private var app
+    @Environment(WindowModel.self) private var window
     let tab: TabModel
 
     @State private var editing = false
@@ -35,7 +36,7 @@ struct LocationBarView: View {
             }
         }
         .zIndex(10)
-        .onChange(of: app.editLocationToken) { startEditing() }
+        .onChange(of: window.editLocationToken) { startEditing() }
     }
 
     // MARK: Breadcrumb
@@ -52,7 +53,7 @@ struct LocationBarView: View {
                 }
                 Button {
                     if NSEvent.modifierFlags.contains(.command) {
-                        app.newTab(at: crumb.url, after: tab)
+                        window.newTab(at: crumb.url, after: tab)
                     } else {
                         tab.navigate(to: crumb.url)
                     }
@@ -74,11 +75,16 @@ struct LocationBarView: View {
                 }
                 .buttonStyle(.plain)
                 .help(PathTitle.full(crumb.url))
+                .contextMenu {
+                    Button("Open in New Tab") { window.newTab(at: crumb.url, after: tab) }
+                    Button("Open in New Window") { app.newWindow([crumb.url]) }
+                    Button("Copy as Pathname") { app.copyPaths([crumb.url]) }
+                }
                 // Drag a crumb like Finder's path bar: to the favorites bar or sidebar to bookmark it,
                 // to the empty tab bar to open it in a new tab, or onto a folder or tab to file it there
                 // (Finder's move/copy rules apply, and dropping it into itself is refused).
                 .onDrag { NSItemProvider(object: crumb.url as NSURL) }
-                .onDrop(of: [.fileURL], delegate: FolderDropDelegate(destination: crumb.url, operations: app.operations) { targeted in
+                .onDrop(of: [.fileURL], delegate: FolderDropDelegate(destination: crumb.url, operations: app.operations, window: window) { targeted in
                     if targeted {
                         if dropTarget != crumb.url { dropTarget = crumb.url }
                     } else if dropTarget == crumb.url {

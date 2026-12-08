@@ -7,12 +7,15 @@ struct LinceApp: App {
     private let app = AppModel.shared
 
     var body: some Scene {
-        Window("Lince", id: "main") {
-            MainWindowView()
+        WindowGroup("Lince", id: "main", for: UUID.self) { $windowID in
+            MainWindowScene(windowID: $windowID)
                 .environment(app)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1180, height: 760)
+        // Lince restores its own windows, and opens files sent to it itself.
+        .restorationBehavior(.disabled)
+        .handlesExternalEvents(matching: [])
         .commands { LinceCommands(app: app) }
 
         Window("About Lince", id: "about") {
@@ -52,6 +55,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSWindow.allowsAutomaticWindowTabbing = false
         NSApp.registerServicesMenuSendTypes(FileOutlineView.serviceSendTypes, returnTypes: [])
         _ = Updater.shared   // starts Sparkle's scheduled checks (Release builds)
+        // Launched to open a folder, macOS shows no window by itself.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            AppModel.shared.showLaunchWindowIfNeeded()
+        }
         #if DEBUG
         DebugSnapshot.scheduleIfRequested()
         #endif
@@ -59,13 +66,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    /// A click on the Dock icon with no window open brings one back.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard AppModel.shared.activeWindow == nil else { return true }
+        AppModel.shared.ensureWindow()
+        return false
+    }
+
     /// Folders and files sent by the `lince` command, `open -a Lince`, or dropped on the Dock icon.
     func application(_ application: NSApplication, open urls: [URL]) {
         AppModel.shared.open(urls.filter(\.isFileURL))
     }
 
-    func applicationWillTerminate(_ notification: Notification) {
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         AppModel.shared.saveSession()
+        AppModel.shared.isTerminating = true
+        return .terminateNow
     }
 }
 
@@ -108,7 +124,24 @@ enum DebugSnapshot {
             case "hidden": app.toggleHidden()
             case "filter": if parts.count > 1 { app.activeTab?.searchText = parts[1] }
             case "spotlight": if parts.count > 1 { app.activeTab?.searchText = parts[1]; app.activeTab?.searchScope = .subfolders }
-            case "newTab": if parts.count > 1 { app.newTab(at: URL(fileURLWithPath: parts[1]), select: false) }
+            case "newTab": if parts.count > 1 { app.activeWindow?.newTab(at: URL(fileURLWithPath: parts[1]), select: false) }
+            case "newWindow": if parts.count > 1 { app.newWindow([URL(fileURLWithPath: parts[1])]) }
+            case "moveTabToNewWindow": if let tab = app.activeTab { app.moveTabToNewWindow(tab) }
+            case "mergeWindows": app.mergeAllWindows()
+            case "closeWindow": app.activeWindow?.close()
+            case "reopen": app.reopenClosed()
+            case "dockReopen": _ = NSApp.delegate?.applicationShouldHandleReopen?(NSApp, hasVisibleWindows: false)
+            case "sidebar": if parts.count > 1 { app.activeWindow?.setSidebarVisible(parts[1] == "1") }
+            case "drop":
+                // drop=file|folder: as if the file were dropped on the window showing that folder.
+                if parts.count > 1 {
+                    let p = parts[1].split(separator: "|").map { URL(fileURLWithPath: String($0)).standardizedFileURL }
+                    let target = app.windows.first { $0.activeTab?.url.standardizedFileURL == p.last }
+                    if p.count == 2 { app.operations.drop([p[0]], to: p[1], action: .copy, window: target) }
+                }
+            case "printWindows":
+                let list = app.windows.map { w in "[" + w.tabs.map(\.title).joined(separator: ", ") + (w.isOpen ? "" : " closed") + "]" }
+                FileHandle.standardError.write(Data("WINDOWS: \(list.joined(separator: " "))\n".utf8))
             case "editLocation": app.editLocation()
             case "inspector": app.showInspector()
             case "column": if parts.count > 1, let col = Column(rawValue: parts[1]) { app.toggleColumn(col) }
@@ -121,7 +154,7 @@ enum DebugSnapshot {
                 FileHandle.standardError.write(Data("COLUMNS: \(titles.joined(separator: " | "))\n".utf8))
             case "preview":
                 if let url = app.activeList?.selectedURLs.first, MarkdownPreview.isMarkdown(url) { MarkdownPreview.shared.show(url) }
-            case "cliInstaller": app.showCLIInstaller = true
+            case "cliInstaller": app.showCLIInstaller()
             case "window": if parts.count > 1 { NotificationCenter.default.post(name: .debugOpenWindow, object: parts[1]) }
             case "barFolder", "barSubfolder":
                 // barFolder=N opens the Nth bar entry's panel; barSubfolder=N opens row N of the last panel.
@@ -140,7 +173,18 @@ enum DebugSnapshot {
     }
 
     static func capture(to path: String) {
-        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
+        for (i, w) in AppModel.shared.windows.enumerated() {
+            let selection = w.activeTab?.selection.map(\.name).joined(separator: " ") ?? ""
+            FileHandle.standardError.write(Data("WINDOWS after \(i): \(w.tabs.map(\.title)) open=\(w.isOpen) sheet=\(w.nsWindow?.attachedSheet != nil) selected=[\(selection)]\n".utf8))
+        }
+        // Other main windows go to -window1.png and so on.
+        for (i, other) in AppModel.shared.windows.dropFirst().enumerated() {
+            guard let view = other.nsWindow?.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?
+                .write(to: URL(fileURLWithPath: path.replacingOccurrences(of: ".png", with: "-window\(i + 1).png")))
+        }
+        guard let window = AppModel.shared.activeWindow?.nsWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
               let view = window.contentView?.superview ?? window.contentView else { return }
         let bounds = view.bounds
         guard let rep = view.bitmapImageRepForCachingDisplay(in: bounds) else { return }

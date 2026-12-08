@@ -36,6 +36,7 @@ typedef struct {
     int64_t  totalsize;
     int64_t  allocsize;
     uint32_t entrycount;
+    uint8_t  is_alias;     /* a file with the Finder alias flag */
 } lince_entry;
 
 typedef struct lince_scanner lince_scanner;
