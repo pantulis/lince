@@ -5,6 +5,8 @@ GitHub and in the update window (see [docs/RELEASING.md](docs/RELEASING.md)).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-08
+
 ### Added
 
 - **Multiple windows.** ⌘N opens a new one and ⇧⌘W closes it. Put two folders side by side and
@@ -14,8 +16,8 @@ GitHub and in the update window (see [docs/RELEASING.md](docs/RELEASING.md)).
   menu also has **Move Tab to Window**, listing your other windows. Pausing over a
   window while dragging a tab brings it to the front.
 - **The Trash is at the bottom of the sidebar**, showing whether it's empty. Click it to see
-  what's inside, drag items onto it to trash them, or right-click it to empty it. While you're looking in the
-  Trash, it becomes an **Empty Trash** button.
+  what's inside, drag items onto it to trash them, or right-click it to empty it. While you're looking in the Trash,
+  it becomes an **Empty Trash** button.
 - **Put Back** (⌘⌫ or right-click, in the Trash) returns items to where they were.
 - Lince now asks before moving items to the Trash, and plays Finder's Trash sound.
 - **Open in New Window** for folders in the list, sidebar, favorites bar and location bar.
@@ -24,7 +26,11 @@ GitHub and in the update window (see [docs/RELEASING.md](docs/RELEASING.md)).
 
 ### Changed
 
+- The tab bar can be hidden while a window has only one tab (View menu or Settings › General).
+- **Settings** has a sidebar of sections, like System Settings, instead of tabs across the top.
 - Folders opened with the `lince` command, `open -a` or the Dock icon now open in a new window.
+- The **“..” row** can be turned off, in Settings › View or View Options (⌘J), and its arrow
+  is smaller.
 
 ### Fixed
 
@@ -112,7 +118,8 @@ The first release.
 - The **`lince` command-line tool** opens folders in Lince from Terminal.
 - **Automatic updates**, signed and notarized by Apple.
 
-[Unreleased]: https://github.com/pantulis/lince/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/pantulis/lince/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/pantulis/lince/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/pantulis/lince/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/pantulis/lince/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/pantulis/lince/releases/tag/v0.1.1

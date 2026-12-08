@@ -16,6 +16,31 @@ struct TabStripView: View {
     private var pointerOverTab: Bool { window.tabs.contains { $0.id == hovered } }
 
     var body: some View {
+        if app.prefs.alwaysShowTabBar || window.tabs.count > 1 {
+            strip
+                // The bar can go away with the pointer still on a tab.
+                .onDisappear { window.nsWindow?.isMovable = true }
+        } else {
+            titleRow
+        }
+    }
+
+    /// In place of a hidden tab bar: room for the traffic lights, the folder's name, and a
+    /// place to move the window by. Drops work as on the tab bar.
+    private var titleRow: some View {
+        Text(window.activeTab?.title ?? "Lince")
+            .font(.system(size: 13, weight: .semibold))
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .allowsHitTesting(false)
+            .padding(.horizontal, 84)
+            .frame(maxWidth: .infinity)
+            .frame(height: 28)
+            .background(WindowDragArea())
+            .onDrop(of: [.fileURL, .plainText], delegate: StripDropDelegate(app: app, window: window))
+    }
+
+    private var strip: some View {
         HStack(spacing: 4) {
             Color.clear.frame(width: 76).background(WindowDragArea()) // traffic lights
             ForEach(window.tabs) { tab in

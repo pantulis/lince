@@ -78,6 +78,11 @@ extension AppModel {
         applyListAppearance()
     }
 
+    func setShowParentRow(_ on: Bool) {
+        prefs.showParentRow = on
+        applyListAppearance()
+    }
+
     func setCalculateFolderSizes(_ on: Bool) {
         prefs.calculateFolderSizes = on
         allTabs.forEach { $0.tree.resortAll() }

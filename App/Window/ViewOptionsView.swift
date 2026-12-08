@@ -9,6 +9,7 @@ struct ViewOptionsPanel: View {
     var body: some View {
         ViewOptionsForm()
             .frame(width: 300)
+            .fixedSize(horizontal: false, vertical: true)
             .onAppear { app.isViewOptionsOpen = true }
             .onDisappear { app.isViewOptionsOpen = false }
     }
@@ -63,6 +64,8 @@ struct ViewOptionsForm: View {
                     get: { prefs.calculateFolderSizes }, set: { app.setCalculateFolderSizes($0) }))
                 Toggle("Show icon preview", isOn: Binding(
                     get: { prefs.iconPreviews }, set: { app.setIconPreviews($0) }))
+                Toggle("Show “..” to go to the enclosing folder", isOn: Binding(
+                    get: { prefs.showParentRow }, set: { app.setShowParentRow($0) }))
                 Toggle("Show hidden files", isOn: Binding(
                     get: { prefs.showHidden }, set: { if $0 != prefs.showHidden { app.toggleHidden() } }))
                 Toggle("Show filename extensions", isOn: Binding(
@@ -74,6 +77,5 @@ struct ViewOptionsForm: View {
             }
         }
         .formStyle(.grouped)
-        .fixedSize(horizontal: false, vertical: true)
     }
 }

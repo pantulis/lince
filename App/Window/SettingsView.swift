@@ -2,17 +2,53 @@ import AppKit
 import LinceCore
 import SwiftUI
 
-/// Lince › Settings… (⌘,)
+/// Lince › Settings… (⌘,): a sidebar of panes, like System Settings.
 struct SettingsView: View {
-    var body: some View {
-        TabView {
-            Tab("General", systemImage: "gearshape") { GeneralSettings() }
-            Tab("View", systemImage: "eye") { ViewSettings() }
-            Tab("Command Line", systemImage: "terminal") { CommandLineSettings() }
-            Tab("Privacy", systemImage: "hand.raised") { PrivacySettings() }
+    @AppStorage("settingsPane") private var pane = Pane.general
+
+    enum Pane: String, CaseIterable, Identifiable {
+        case general, view, commandLine, privacy
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .general: "General"
+            case .view: "View"
+            case .commandLine: "Command Line"
+            case .privacy: "Privacy"
+            }
         }
-        .frame(width: 500)
-        .scenePadding()
+
+        var symbol: String {
+            switch self {
+            case .general: "gearshape"
+            case .view: "eye"
+            case .commandLine: "terminal"
+            case .privacy: "hand.raised"
+            }
+        }
+    }
+
+    var body: some View {
+        NavigationSplitView {
+            List(Pane.allCases, selection: Binding<Pane?>(get: { pane }, set: { pane = $0 ?? pane })) { pane in
+                Label(pane.title, systemImage: pane.symbol).tag(pane)
+            }
+            .navigationSplitViewColumnWidth(190)
+            .toolbar(removing: .sidebarToggle)
+        } detail: {
+            Group {
+                switch pane {
+                case .general: GeneralSettings()
+                case .view: ViewSettings()
+                case .commandLine: CommandLineSettings()
+                case .privacy: PrivacySettings()
+                }
+            }
+            .navigationTitle(pane.title)
+        }
+        .frame(width: 720, height: 520)
     }
 }
 
@@ -55,11 +91,14 @@ private struct GeneralSettings: View {
                                                      set: { app.setLayout(\.sidebarVisible, \.sidebarVisible, $0) }))
                 Toggle("Show inspector", isOn: Binding(get: { prefs.inspectorVisible },
                                                        set: { app.setLayout(\.inspectorVisible, \.inspectorVisible, $0) }))
+                Toggle(isOn: $prefs.alwaysShowTabBar) {
+                    Text("Always show the tab bar")
+                    Text("When off, it appears once a window has two or more tabs.")
+                }
             }
             UpdateSettings()
         }
         .formStyle(.grouped)
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func icon(for url: URL) -> NSImage {
@@ -154,7 +193,6 @@ private struct CommandLineSettings: View {
             }
         }
         .formStyle(.grouped)
-        .fixedSize(horizontal: false, vertical: true)
         .task { await installer.refresh() }
         .onChange(of: app.activeWindow?.showCLIInstaller ?? false) { _, showing in
             if !showing { Task { await installer.refresh() } }
@@ -207,7 +245,6 @@ private struct PrivacySettings: View {
             }
         }
         .formStyle(.grouped)
-        .fixedSize(horizontal: false, vertical: true)
         // Pick up a change made in System Settings when the user comes back.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             hasAccess = AppModel.hasFullDiskAccess

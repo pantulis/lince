@@ -120,6 +120,8 @@ struct LinceCommands: Commands {
             Divider()
             Toggle("Show Sidebar", isOn: Binding(get: { window?.sidebarVisible ?? false }, set: { window?.setSidebarVisible($0) }))
                 .keyboardShortcut("s", modifiers: [.command, .control])
+            Toggle("Always Show Tab Bar", isOn: Binding(get: { app.prefs.alwaysShowTabBar },
+                                                      set: { app.prefs.alwaysShowTabBar = $0 }))
             Toggle("Show Favorites Bar", isOn: Binding(get: { window?.favoritesBarVisible ?? false },
                                                        set: { window?.favoritesBarVisible = $0 }))
                 .keyboardShortcut("b", modifiers: [.command, .shift])

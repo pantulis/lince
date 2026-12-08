@@ -80,6 +80,7 @@ final class NameCellView: NSTableCellView {
         apply(style)
         representedPath = item.url.path
         icon.contentTintColor = nil
+        icon.imageScaling = .scaleProportionallyUpOrDown
         name.stringValue = showExtension ? item.name : item.displayName
         name.toolTip = item.name
         alphaValue = item.isHidden ? 0.5 : 1
@@ -108,7 +109,7 @@ final class NameCellView: NSTableCellView {
         badge.isHidden = badge.image == nil
     }
 
-    /// The ".." row: a folder icon and two dots, opening the enclosing folder.
+    /// The ".." row: a small up arrow and two dots, opening the enclosing folder.
     func configureParent(_ parent: URL?, style: ListStyle) {
         apply(style)
         representedPath = nil
@@ -116,7 +117,10 @@ final class NameCellView: NSTableCellView {
         name.toolTip = parent.map { "Enclosing folder: \($0.path)" }
         name.isEditable = false
         alphaValue = 1
-        icon.image = NSImage(systemSymbolName: "arrow.turn.left.up", accessibilityDescription: "Enclosing folder")
+        // At its own size, a bit smaller than the text, rather than stretched to fill the icon box.
+        icon.imageScaling = .scaleNone
+        icon.image = NSImage(systemSymbolName: "arrow.turn.left.up", accessibilityDescription: "Enclosing folder")?
+            .withSymbolConfiguration(.init(pointSize: style.font.pointSize - 3, weight: .medium))
         icon.contentTintColor = .secondaryLabelColor
         badge.image = nil
         badge.isHidden = true

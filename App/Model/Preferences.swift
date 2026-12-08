@@ -70,9 +70,13 @@ final class Preferences {
     var relativeDates: Bool { didSet { defaults.set(relativeDates, forKey: "relativeDates") } }
     /// Thumbnails of images and documents instead of their generic icons.
     var iconPreviews: Bool { didSet { defaults.set(iconPreviews, forKey: "iconPreviews") } }
+    /// The ".." row at the top of the list, which opens the enclosing folder.
+    var showParentRow: Bool { didSet { defaults.set(showParentRow, forKey: "showParentRow") } }
     var sortOrder: FileSortOrder { didSet { saveCodable(sortOrder, "sortOrder") } }
     var visibleColumns: Set<Column> { didSet { saveCodable(Array(visibleColumns), "visibleColumns") } }
     var inspectorVisible: Bool { didSet { defaults.set(inspectorVisible, forKey: "inspectorVisible") } }
+    /// Off: the tab bar is hidden while a window has just one tab.
+    var alwaysShowTabBar: Bool { didSet { defaults.set(alwaysShowTabBar, forKey: "alwaysShowTabBar") } }
     var sidebarVisible: Bool { didSet { defaults.set(sidebarVisible, forKey: "sidebarVisible") } }
     var favoritesBarVisible: Bool { didSet { defaults.set(favoritesBarVisible, forKey: "favoritesBarVisible") } }
     var sidebarWidth: Double { didSet { defaults.set(sidebarWidth, forKey: "sidebarWidth") } }
@@ -96,8 +100,8 @@ final class Preferences {
     init() {
         defaults.register(defaults: [
             "showHidden": false, "showExtensions": true, "calculateFolderSizes": true,
-            "listTextSize": 13.0, "relativeDates": true, "iconPreviews": true,
-            "inspectorVisible": true, "sidebarVisible": true, "favoritesBarVisible": true, "restoreTabs": true, "sidebarWidth": 220.0, "inspectorWidth": 300.0,
+            "listTextSize": 13.0, "relativeDates": true, "iconPreviews": true, "showParentRow": true,
+            "inspectorVisible": true, "sidebarVisible": true, "favoritesBarVisible": true, "restoreTabs": true, "alwaysShowTabBar": true, "sidebarWidth": 220.0, "inspectorWidth": 300.0,
         ])
         showHidden = defaults.bool(forKey: "showHidden")
         showExtensions = defaults.bool(forKey: "showExtensions")
@@ -106,7 +110,9 @@ final class Preferences {
         listIconSize = ListIconSize(rawValue: defaults.string(forKey: "listIconSize") ?? "") ?? .small
         relativeDates = defaults.bool(forKey: "relativeDates")
         iconPreviews = defaults.bool(forKey: "iconPreviews")
+        showParentRow = defaults.bool(forKey: "showParentRow")
         inspectorVisible = defaults.bool(forKey: "inspectorVisible")
+        alwaysShowTabBar = defaults.bool(forKey: "alwaysShowTabBar")
         sidebarVisible = defaults.bool(forKey: "sidebarVisible")
         favoritesBarVisible = defaults.bool(forKey: "favoritesBarVisible")
         sidebarWidth = defaults.double(forKey: "sidebarWidth")

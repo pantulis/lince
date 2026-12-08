@@ -148,8 +148,10 @@ final class FileListViewController: NSViewController {
     private var showsParentRow = false
     private var rootOffset: Int { showsParentRow ? 1 : 0 }
 
+    private var wantsParentRow: Bool { app.prefs.showParentRow && tab?.canGoUp == true }
+
     private func reloadRoot() {
-        showsParentRow = tab?.canGoUp ?? false
+        showsParentRow = wantsParentRow
         outline.reloadData()
     }
 
@@ -298,6 +300,15 @@ final class FileListViewController: NSViewController {
     func applyAppearance() {
         style = ListStyle(app.prefs)
         if outline.rowHeight != style.rowHeight { outline.rowHeight = style.rowHeight }
+        // Added or removed on its own, so expanded folders and the selection stay.
+        if isViewLoaded, wantsParentRow != showsParentRow {
+            showsParentRow = wantsParentRow
+            if showsParentRow {
+                outline.insertItems(at: IndexSet(integer: 0), inParent: nil)
+            } else {
+                outline.removeItems(at: IndexSet(integer: 0), inParent: nil)
+            }
+        }
         reloadVisibleCells()
     }
 

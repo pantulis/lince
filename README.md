@@ -18,7 +18,7 @@ One window, from top to bottom:
 - **Tabs and windows.** ⌘T opens a tab, ⌘N a window, and ⌘W closes a tab. Drag files or tabs between windows. Each tab keeps its own back/forward history (⌘[ / ⌘]), and Lince reopens your windows and tabs where you left them.
 - **Location bar.** Click any part of the path to go there, or press ⌘L to type a path, with Tab completion.
 - **Favorites bar.** Your own shortcuts to folders and files. More on it below.
-- **Sidebar.** Favorite folders, plus your disks with their free space and an eject button.
+- **Sidebar.** Favorite folders, plus your disks with their free space and an eject button. At the bottom is the Trash: drag items onto it, open it to put them back, or empty it.
 - **File list.** Click the arrow next to a folder, or press →, to expand it in place. Folder sizes are calculated in the background. ⇧⌘. shows hidden files.
 - **Inspector.** A preview and the details of the selection. ⌘I shows it and ⇧⌘P shows or hides it.
 
