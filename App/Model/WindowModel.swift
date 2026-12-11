@@ -10,7 +10,7 @@ final class WindowModel: Identifiable {
     let id = UUID()
     @ObservationIgnored unowned let app: AppModel
 
-    private(set) var tabs: [TabModel] = []
+    private(set) var tabs: [WindowTab] = []
     var selectedTabID: UUID?
 
     /// True while the file list is first responder: gates item commands so text fields keep their shortcuts.
@@ -48,9 +48,15 @@ final class WindowModel: Identifiable {
         frame = state?.frame
     }
 
-    var activeTab: TabModel? {
+    var activeGroup: WindowTab? {
         tabs.first { $0.id == selectedTabID } ?? tabs.first
     }
+
+    /// The focused folder browser of the selected tab.
+    var activeTab: TabModel? { activeGroup?.focused }
+
+    /// Every folder browser in the window.
+    var panes: [TabModel] { tabs.flatMap(\.panes) }
 
     // MARK: The window on screen
 
@@ -108,17 +114,25 @@ final class WindowModel: Identifiable {
 
     // MARK: Tabs
 
+    /// A new tab at `url`, after the tab showing `after`. With a saved `state` that was split,
+    /// the new tab is split too.
     @discardableResult
     func newTab(at url: URL, select: Bool = true, state: SessionState.Tab? = nil, after: TabModel? = nil) -> TabModel {
         let tab = app.makeTab(at: url, state: state)
         tab.window = self
-        if let after, let i = tabs.firstIndex(where: { $0.id == after.id }) {
-            tabs.insert(tab, at: i + 1)
+        let group = WindowTab(tab)
+        if let after, let i = tabs.firstIndex(where: { $0 === after.group }) {
+            tabs.insert(group, at: i + 1)
         } else {
-            tabs.append(tab)
+            tabs.append(group)
         }
-        if select || selectedTabID == nil { selectedTabID = tab.id }
+        if select || selectedTabID == nil { selectedTabID = group.id }
         tab.start()
+        if let split = state?.split, let right = split.right {
+            addPane(to: group, at: URL(fileURLWithPath: SessionState.nearestExisting(right.path), isDirectory: true), state: right)
+            group.fraction = split.fraction
+            if split.focused == 1 { group.focus(group.panes[1]) }
+        }
         app.noteRecent(url)
         app.scheduleSave()
         return tab
@@ -147,41 +161,103 @@ final class WindowModel: Identifiable {
     }
 
     /// Closing the last tab closes the window.
-    func closeTab(_ tab: TabModel) {
-        guard tabs.contains(where: { $0.id == tab.id }) else { return }
+    func closeTab(_ group: WindowTab) {
+        guard tabs.contains(where: { $0 === group }) else { return }
         if tabs.count == 1 {
             close()
             return
         }
-        app.noteClosed(.tab(tab.sessionState))
-        tab.shutDown()
-        remove(tab)
+        app.noteClosed(.tab(group.sessionState))
+        group.panes.forEach { $0.shutDown() }
+        remove(group)
         app.updateWatchedPaths()
         app.scheduleSave()
     }
 
     /// Takes a tab out of this window without closing it.
-    func remove(_ tab: TabModel) {
-        guard let i = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+    func remove(_ group: WindowTab) {
+        guard let i = tabs.firstIndex(where: { $0 === group }) else { return }
         tabs.remove(at: i)
-        if selectedTabID == tab.id {
+        if selectedTabID == group.id {
             selectedTabID = tabs.isEmpty ? nil : tabs[min(i, tabs.count - 1)].id
         }
     }
 
     /// Puts a tab before `target`, or at the end.
-    func insert(_ tab: TabModel, before target: UUID?) {
-        tab.window = self
+    func insert(_ group: WindowTab, before target: UUID?) {
+        group.panes.forEach { $0.window = self }
         if let target, let i = tabs.firstIndex(where: { $0.id == target }) {
-            tabs.insert(tab, at: i)
+            tabs.insert(group, at: i)
         } else {
-            tabs.append(tab)
+            tabs.append(group)
         }
     }
 
     func selectTab(offset: Int) {
-        guard let current = activeTab, let i = tabs.firstIndex(where: { $0.id == current.id }) else { return }
+        guard let current = activeGroup, let i = tabs.firstIndex(where: { $0 === current }) else { return }
         selectedTabID = tabs[(i + offset + tabs.count) % tabs.count].id
+    }
+
+    // MARK: Split view
+
+    private func addPane(to group: WindowTab, at url: URL, state: SessionState.Tab? = nil) {
+        let pane = app.makeTab(at: url, state: state)
+        group.add(pane)
+        pane.start()
+    }
+
+    /// Splits the selected tab, or closes the pane that isn't focused.
+    func toggleSplit() {
+        guard let group = activeGroup else { return }
+        if let other = group.other {
+            closePane(other)
+        } else {
+            addPane(to: group, at: group.focused.url)
+            app.updateWatchedPaths()
+            app.scheduleSave()
+        }
+    }
+
+    func closePane(_ pane: TabModel) {
+        guard let group = pane.group, group.isSplit else { return }
+        app.noteClosed(.tab(pane.sessionState))
+        pane.shutDown()
+        group.remove(pane)
+        focus(group.focused)
+        app.updateWatchedPaths()
+        app.scheduleSave()
+    }
+
+    /// Makes `pane` the focused one and gives its list the keyboard.
+    func focus(_ pane: TabModel) {
+        pane.group?.focus(pane)
+        // After SwiftUI has updated, as the list may be new.
+        DispatchQueue.main.async { pane.listController?.focus() }
+        app.scheduleSave()
+    }
+
+    func focusOtherPane() {
+        if let other = activeGroup?.other { focus(other) }
+    }
+
+    func swapPanes() {
+        guard let group = activeGroup, group.isSplit else { return }
+        // Each list is rebuilt on its new side.
+        group.panes.forEach { $0.keepListState() }
+        group.swap()
+        focus(group.focused)
+    }
+
+    /// Shows `url` in the pane that isn't focused, splitting first if needed.
+    func openInOtherPane(_ url: URL) {
+        guard let group = activeGroup else { return }
+        if let other = group.other {
+            other.navigate(to: url)
+        } else {
+            addPane(to: group, at: url)
+            app.updateWatchedPaths()
+        }
+        app.scheduleSave()
     }
 
     // MARK: Navigation

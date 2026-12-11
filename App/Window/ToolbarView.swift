@@ -1,7 +1,7 @@
 import LinceCore
 import SwiftUI
 
-/// Back/forward, location bar, filter/search field, operations indicator and view toggles.
+/// Back/forward, favorites bar, filter/search field, operations indicator and view toggles.
 struct ToolbarView: View {
     @Environment(AppModel.self) private var app
     @Environment(WindowModel.self) private var window
@@ -33,7 +33,11 @@ struct ToolbarView: View {
             .controlGroupStyle(.navigation)
             .fixedSize()
 
-            LocationBarView(tab: tab)
+            if window.favoritesBarVisible {
+                FavoritesBarView()
+            } else {
+                Spacer(minLength: 0)
+            }
 
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -76,6 +80,14 @@ struct ToolbarView: View {
                     OperationsPopover()
                 }
             }
+
+            Button { window.toggleSplit() } label: {
+                Image(systemName: "rectangle.split.2x1")
+                    .symbolVariant(window.activeGroup?.isSplit == true ? .fill : .none)
+            }
+            .buttonStyle(.borderless)
+            .help(window.activeGroup?.isSplit == true ? "Close Split View (⌘\\)" : "Split View (⌘\\)")
+            .accessibilityLabel(window.activeGroup?.isSplit == true ? "Close split view" : "Split view")
 
             Button { app.toggleHidden() } label: {
                 Image(systemName: app.prefs.showHidden ? "eye" : "eye.slash")
@@ -127,25 +139,40 @@ struct SearchScopeBar: View {
     let tab: TabModel
 
     var body: some View {
-        @Bindable var tab = tab
-        HStack(spacing: 8) {
-            Text("Search:").foregroundStyle(.secondary)
-            Picker("Scope", selection: $tab.searchScope) {
-                Text("“\(tab.title)” (filter)").tag(SearchScope.filter)
-                Text("“\(tab.title)” and subfolders").tag(SearchScope.subfolders)
-                Text("This Mac").tag(SearchScope.mac)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            Spacer()
-            if let s = tab.spotlight {
-                if s.isGathering { ProgressView().controlSize(.small) }
-                Text("\(s.results.count) results").foregroundStyle(.secondary).monospacedDigit()
-            }
+        // The widest that fits: a split tab's panes can be narrow.
+        ViewThatFits(in: .horizontal) {
+            row(short: false)
+            row(short: true)
+            picker(short: true).pickerStyle(.menu).labelsHidden()
         }
         .font(.system(size: 12))
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity)
         .frame(height: 36)
+    }
+
+    private func row(short: Bool) -> some View {
+        HStack(spacing: 8) {
+            if !short { Text("Search:").foregroundStyle(.secondary) }
+            picker(short: short)
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+            Spacer(minLength: 0)
+            if let s = tab.spotlight {
+                if s.isGathering { ProgressView().controlSize(.small) }
+                // A split pane's status line counts the results already.
+                if !short { Text("\(s.results.count) results").foregroundStyle(.secondary).monospacedDigit() }
+            }
+        }
+    }
+
+    private func picker(short: Bool) -> some View {
+        @Bindable var tab = tab
+        return Picker("Scope", selection: $tab.searchScope) {
+            Text(short ? "Filter" : "“\(tab.title)” (filter)").tag(SearchScope.filter)
+            Text(short ? "Subfolders" : "“\(tab.title)” and subfolders").tag(SearchScope.subfolders)
+            Text("This Mac").tag(SearchScope.mac)
+        }
     }
 }

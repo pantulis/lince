@@ -9,7 +9,6 @@ Lince is a **"Better Finder"**: it looks and behaves like Finder, so there is no
 It runs **alongside** Finder as a standalone app. It does not try to replace the Desktop or intercept system "Reveal in Finder" actions.
 
 ### Non-goals (v1)
-- Dual-pane / commander-style UI.
 - Becoming the system default folder handler.
 - Mac App Store distribution.
 - Developer integration (see §9 Future).
@@ -33,7 +32,8 @@ It runs **alongside** Finder as a standalone app. It does not try to replace the
 - Tabs: new (⌘T), close (⌘W), reopen closed tab or window (⇧⌘T), next/previous (⌃Tab / ⌃⇧Tab, ⇧⌘] / ⇧⌘[), reorder by dragging, open a folder in a new tab (⌘-double-click or ⌘-click in the sidebar).
 - Each tab has its own **back/forward history** (⌘[ / ⌘]).
 - **Session restore:** on relaunch, Lince restores every window (position and panels) and every tab with its path, history, selection, scroll position and expanded outline rows. If a path no longer exists, the tab falls back to the nearest existing ancestor.
-- Layout: sidebar | file list | inspector. The sidebar, inspector and favorites bar can each be hidden. Each window has its own layout and panel widths; a new window copies the front one.
+- **Split view:** a tab can show two folders side by side (⌘\ or the toolbar button). Each pane has its own history, selection and filter, its own location bar and a status line. The toolbar, sidebar, inspector and menus act on the focused pane. ⇥ switches panes, F5 and F6 copy or move the selection to the other one, ⌘U swaps them, ⌥⌘U shows the focused folder in both, and ⌘W closes the focused pane. Narrow panes leave out columns that don't fit.
+- Layout: a toolbar (back and forward, favorites bar, filter, view toggles) over sidebar | file list (one or two panes, each under its location bar) | inspector. The sidebar, inspector and favorites bar can each be hidden. Each window has its own layout and panel widths; a new window copies the front one.
 
 ## 4. Navigation
 
@@ -56,6 +56,7 @@ The only view mode in v1.
 - **Type-to-select:** typing a name selects the first matching item (Finder behavior).
 - Live updates: external changes (files created, renamed or deleted) appear within about 300 ms without losing the selection or scroll position.
 - Drag and drop: within Lince, to and from Finder and other apps, and onto sidebar items and breadcrumb segments. ⌥ forces copy and ⌘ forces move (Finder semantics).
+- **Open with your own apps.** Settings › Open With pairs kinds of items with apps. Each rule is a type (picked from a list of the file types macOS and the installed apps know, or from a sample file; or files ending in an extension macOS has no type for; or folders) and an app (apps macOS says can open that type, or any app). A matching selection gets **Open with <app>** items in the context menu, right after Open With for files and with the Open items for folders, in the order of the rules and once per app. A type covers its subtypes, and with several items selected an app is offered only if every item matches. Nothing is typed, and Finder extensions can't be used: they run only inside Finder.
 - Context menu: Open, Open With ▸, Get Info / Inspector, Rename, Duplicate, Compress, Copy, Paste, Move to Trash, Copy as Pathname, Show in Finder, Quick Look, Tags ▸ (apply), Services ▸.
 
 ## 6. Locations

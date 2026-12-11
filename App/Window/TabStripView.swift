@@ -28,7 +28,7 @@ struct TabStripView: View {
     /// In place of a hidden tab bar: room for the traffic lights, the folder's name, and a
     /// place to move the window by. Drops work as on the tab bar.
     private var titleRow: some View {
-        Text(window.activeTab?.title ?? "Lince")
+        Text(window.activeGroup?.title ?? "Lince")
             .font(.system(size: 13, weight: .semibold))
             .lineLimit(1)
             .truncationMode(.middle)
@@ -43,8 +43,8 @@ struct TabStripView: View {
     private var strip: some View {
         HStack(spacing: 4) {
             Color.clear.frame(width: 76).background(WindowDragArea()) // traffic lights
-            ForEach(window.tabs) { tab in
-                tabButton(tab)
+            ForEach(window.tabs) { group in
+                tabButton(group)
             }
             Button {
                 window.newTabFromCurrent()
@@ -79,20 +79,27 @@ struct TabStripView: View {
         return window.tabs.count > 1 ? "\(path) (\(window.tabs.count) tabs)" : path
     }
 
-    private func tabButton(_ tab: TabModel) -> some View {
-        let selected = tab.id == window.activeTab?.id
+    private func tabButton(_ group: WindowTab) -> some View {
+        let tab = group.focused
+        let selected = group.id == window.activeGroup?.id
         return HStack(spacing: 6) {
-            Image(nsImage: IconCache.shared.icon(forPath: tab.url.path))
-                .resizable()
-                .frame(width: 14, height: 14)
-            Text(tab.title)
+            if group.isSplit {
+                Image(systemName: "rectangle.split.2x1")
+                    .font(.system(size: 11))
+                    .accessibilityLabel("Split tab")
+            } else {
+                Image(nsImage: IconCache.shared.icon(forPath: tab.url.path))
+                    .resizable()
+                    .frame(width: 14, height: 14)
+            }
+            Text(group.title)
                 .font(.system(size: 12, weight: selected ? .semibold : .regular))
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 0)
-            if hovered == tab.id || selected, window.tabs.count > 1 {
+            if hovered == group.id || selected, window.tabs.count > 1 {
                 Button {
-                    window.closeTab(tab)
+                    window.closeTab(group)
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 9, weight: .bold))
@@ -101,7 +108,7 @@ struct TabStripView: View {
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
-                .accessibilityLabel("Close tab \(tab.title)")
+                .accessibilityLabel("Close tab \(group.title)")
             }
         }
         .padding(.leading, 10)
@@ -109,52 +116,52 @@ struct TabStripView: View {
         .frame(minWidth: 90, idealWidth: 190, maxWidth: 220, minHeight: 28, maxHeight: 28)
         .background {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(selected ? Color(nsColor: .controlBackgroundColor) : (hovered == tab.id ? Color.primary.opacity(0.06) : .clear))
+                .fill(selected ? Color(nsColor: .controlBackgroundColor) : (hovered == group.id ? Color.primary.opacity(0.06) : .clear))
                 .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1, y: 0.5)
         }
         .overlay {
-            if fileDropTarget == tab.id {
+            if fileDropTarget == group.id {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(Color.accentColor.opacity(0.25))
                     .strokeBorder(Color.accentColor, lineWidth: 1.5)
             }
         }
         .overlay(alignment: .leading) {
-            if dropTarget == tab.id {
+            if dropTarget == group.id {
                 Rectangle().fill(Color.accentColor).frame(width: 2)
             }
         }
         .contentShape(RoundedRectangle(cornerRadius: 8))
-        .onTapGesture { window.selectedTabID = tab.id }
-        .onHover { hovered = $0 ? tab.id : (hovered == tab.id ? nil : hovered) }
+        .onTapGesture { window.selectedTabID = group.id }
+        .onHover { hovered = $0 ? group.id : (hovered == group.id ? nil : hovered) }
         .help(PathTitle.full(tab.url))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .onDrag {
             TabDragRaiser.shared.start(app)
-            return NSItemProvider(object: (Self.dragPrefix + tab.id.uuidString) as NSString)
+            return NSItemProvider(object: (Self.dragPrefix + group.id.uuidString) as NSString)
         }
         .onDrop(of: [.fileURL, .plainText], delegate: TabDropDelegate(
-            tab: tab, app: app, window: window, spring: spring,
+            group: group, app: app, window: window, spring: spring,
             onTabTarget: { targeted in
-                if targeted { if dropTarget != tab.id { dropTarget = tab.id } } else if dropTarget == tab.id { dropTarget = nil }
+                if targeted { if dropTarget != group.id { dropTarget = group.id } } else if dropTarget == group.id { dropTarget = nil }
             },
             onFileTarget: { targeted in
-                if targeted { if fileDropTarget != tab.id { fileDropTarget = tab.id } } else if fileDropTarget == tab.id { fileDropTarget = nil }
+                if targeted { if fileDropTarget != group.id { fileDropTarget = group.id } } else if fileDropTarget == group.id { fileDropTarget = nil }
             }))
         .contextMenu {
             Button("New Tab") { window.newTabFromCurrent() }
-            Button("Close Tab") { window.closeTab(tab) }
+            Button("Close Tab") { window.closeTab(group) }
             Button("Close Other Tabs") {
-                for other in window.tabs where other.id != tab.id { window.closeTab(other) }
+                for other in window.tabs where other.id != group.id { window.closeTab(other) }
             }
             .disabled(window.tabs.count < 2)
-            Button("Move Tab to New Window") { app.moveTabToNewWindow(tab) }
+            Button("Move Tab to New Window") { app.moveTabToNewWindow(group) }
                 .disabled(window.tabs.count < 2)
             let others = app.windows.filter { $0 !== window && $0.isOpen }
             Menu("Move Tab to Window") {
                 ForEach(others) { other in
-                    Button(Self.menuTitle(other)) { app.moveTab(tab.id, to: other, before: nil) }
+                    Button(Self.menuTitle(other)) { app.moveTab(group.id, to: other, before: nil) }
                 }
             }
             .disabled(others.isEmpty)
@@ -225,7 +232,7 @@ private func draggedTabID() -> UUID? {
 /// resting on the tab during the drag switches to it, so you can drop into a subfolder.
 /// A dragged tab, from this window or another one, is moved before this one.
 private struct TabDropDelegate: DropDelegate {
-    let tab: TabModel
+    let group: WindowTab
     let app: AppModel
     let window: WindowModel
     let spring: SpringLoader
@@ -240,22 +247,22 @@ private struct TabDropDelegate: DropDelegate {
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
         if let id = draggedTabID() {
-            onTabTarget(id != tab.id)
-            return DropProposal(operation: id != tab.id ? .move : .forbidden)
+            onTabTarget(id != group.id)
+            return DropProposal(operation: id != group.id ? .move : .forbidden)
         }
         let urls = FileDrag.urls()
         guard !urls.isEmpty else { return DropProposal(operation: .forbidden) }
-        if window.activeTab?.id != tab.id {
-            let tab = tab, window = window
-            spring.arm(tab.id) { window.selectedTabID = tab.id }
+        if window.activeGroup?.id != group.id {
+            let group = group, window = window
+            spring.arm(group.id) { window.selectedTabID = group.id }
         }
-        let action = FileDrag.action(urls, to: tab.url)
+        let action = FileDrag.action(urls, to: group.focused.url)
         onFileTarget(action != nil)
         return FileDrag.proposal(action)
     }
 
     func dropExited(info: DropInfo) {
-        spring.cancel(tab.id)
+        spring.cancel(group.id)
         onTabTarget(false)
         onFileTarget(false)
     }
@@ -263,13 +270,13 @@ private struct TabDropDelegate: DropDelegate {
     func performDrop(info: DropInfo) -> Bool {
         dropExited(info: info)
         if let id = draggedTabID() {
-            guard id != tab.id else { return false }
-            app.moveTab(id, to: window, before: tab.id)
+            guard id != group.id else { return false }
+            app.moveTab(id, to: window, before: group.id)
             return true
         }
         let urls = FileDrag.urls()
-        guard let action = FileDrag.action(urls, to: tab.url) else { return false }
-        app.operations.drop(urls, to: tab.url, action: action, window: window)
+        guard let action = FileDrag.action(urls, to: group.focused.url) else { return false }
+        app.operations.drop(urls, to: group.focused.url, action: action, window: window)
         return true
     }
 }

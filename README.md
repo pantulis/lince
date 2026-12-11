@@ -10,15 +10,16 @@ See [docs/SPEC.md](docs/SPEC.md) and [docs/DESIGN.md](docs/DESIGN.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
-  <img alt="The Lince window: tabs at the top, a breadcrumb location bar, the favorites bar, the sidebar on the left, a file list with an expanded folder in the middle, and the inspector with an image preview on the right" src="docs/screenshots/overview-light.png">
+  <img alt="The Lince window: tabs at the top, then back and forward buttons with the favorites bar, the sidebar on the left, a breadcrumb location bar over a file list with an expanded folder, and the inspector with an image preview on the right" src="docs/screenshots/overview-light.png">
 </picture>
 
 One window, from top to bottom:
 
 - **Tabs and windows.** ⌘T opens a tab, ⌘N a window, and ⌘W closes a tab. Drag files or tabs between windows. Each tab keeps its own back/forward history (⌘[ / ⌘]), and Lince reopens your windows and tabs where you left them.
-- **Location bar.** Click any part of the path to go there, or press ⌘L to type a path, with Tab completion.
 - **Favorites bar.** Your own shortcuts to folders and files. More on it below.
+- **Open with your apps.** In Settings › Open With, pick a type of item (PDFs, images, folders…) and an app, and an **Open with …** item appears in the right-click menu for matching selections.
 - **Sidebar.** Favorite folders, plus your disks with their free space and an eject button. At the bottom is the Trash: drag items onto it, open it to put them back, or empty it.
+- **Location bar.** Click any part of the path to go there, or press ⌘L to type a path, with Tab completion.
 - **File list.** Click the arrow next to a folder, or press →, to expand it in place. Folder sizes are calculated in the background. ⇧⌘. shows hidden files.
 - **Inspector.** A preview and the details of the selection. ⌘I shows it and ⇧⌘P shows or hides it.
 
@@ -26,9 +27,16 @@ The keyboard shortcuts are the same as Finder's, so Return renames, ⌘⌫ moves
 Press ⌘J for View Options: sorting, columns, text and icon size, relative dates and icon previews, for every folder.
 
 Drag and drop follows Finder's rules too, wherever you drop: the file list, a sidebar folder or disk, a part of
-the location bar, or a tab. Items move within a disk and are copied to another disk; hold ⌥ to copy, ⌘ to move
+the location bar, the other pane, or a tab. Items move within a disk and are copied to another disk; hold ⌥ to copy, ⌘ to move
 or ⌥⌘ to make aliases. Rest on a tab while dragging to switch to it, and drop a folder on the empty tab bar to
 open it in a new tab.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/split-dark.png">
+  <img alt="A split tab: the Documents folder on the left, focused and with two files selected, and Downloads on the right, each with its own location bar and status line" src="docs/screenshots/split-light.png">
+</picture>
+
+**Split view.** Press ⌘\ or use the toolbar button to see two folders side by side in a tab. Each pane has its own location bar, history and filter; the toolbar, sidebar and inspector act on the focused one. ⇥ switches panes, F5 copies and F6 moves the selection to the other pane (with **fn** on most Mac keyboards), ⌘U swaps them, and ⌘W closes the focused one. Or just drag between them.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/favorites-bar-dark.png">

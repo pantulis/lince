@@ -15,7 +15,7 @@ struct MainWindowScene: View {
                     .environment(window)
                     .background(WindowReader { if let nsWindow = $0 { window.bind(nsWindow) } })
                     // Names the window in the Window menu and Mission Control.
-                    .navigationTitle(window.activeTab?.title ?? "Lince")
+                    .navigationTitle(window.activeGroup?.title ?? "Lince")
             } else {
                 Color.clear
             }
@@ -42,15 +42,7 @@ struct MainWindowView: View {
             TabStripView()
             if let tab = window.activeTab {
                 ToolbarView(tab: tab)
-                    .zIndex(5)
-                if window.favoritesBarVisible {
-                    FavoritesBarView()
-                }
                 Divider()
-                if !tab.searchText.isEmpty {
-                    SearchScopeBar(tab: tab)
-                    Divider()
-                }
             }
             HStack(spacing: 0) {
                 if window.sidebarVisible {
@@ -73,6 +65,7 @@ struct MainWindowView: View {
                                  range: 240...480, edge: .trailing)
                     Divider()
                     InspectorView(tab: tab)
+                        .id(tab.id)
                         .frame(width: window.inspectorWidth)
                         .background(PanelBackground.inspector)
                 }
@@ -102,47 +95,37 @@ struct MainWindowView: View {
     }
 
     private var content: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                ForEach(window.tabs) { tab in
-                    let active = tab.id == window.activeTab?.id
-                    FileListContainer(tab: tab, isActive: active && tab.spotlight == nil)
-                        .opacity(active && tab.spotlight == nil ? 1 : 0)
-                        .allowsHitTesting(active && tab.spotlight == nil)
-                }
-                if let tab = window.activeTab, let search = tab.spotlight {
-                    SearchResultsView(tab: tab, search: search)
-                }
+        ZStack {
+            ForEach(window.tabs) { group in
+                let selected = group.id == window.activeGroup?.id
+                SplitTabView(group: group, isSelected: selected)
+                    .opacity(selected ? 1 : 0)
+                    .allowsHitTesting(selected)
             }
-            Divider()
-            StatusBarView()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
 struct StatusBarView: View {
-    @Environment(WindowModel.self) private var window
+    let tab: TabModel
     @State private var available: Int64?
 
     var body: some View {
-        HStack {
-            if let tab = window.activeTab {
-                Text(summary(tab))
-                    .task(id: tab.url) {
-                        let url = tab.url
-                        available = await Task.detached { VolumeMonitor.availableCapacity(for: url) }.value
-                    }
+        Text(summary)
+            .lineLimit(1)
+            .task(id: tab.url) {
+                let url = tab.url
+                available = await Task.detached { VolumeMonitor.availableCapacity(for: url) }.value
             }
-        }
-        .font(.system(size: 11))
-        .foregroundStyle(.secondary)
-        .monospacedDigit()
-        .frame(maxWidth: .infinity)
-        .frame(height: 26)
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+            .frame(maxWidth: .infinity)
+            .frame(height: 26)
     }
 
-    private func summary(_ tab: TabModel) -> String {
+    private var summary: String {
         var parts: [String] = []
         let count = tab.spotlight?.results.count ?? tab.tree.itemCount
         parts.append(count == 1 ? "1 item" : "\(count.formatted()) items")

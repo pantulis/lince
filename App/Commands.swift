@@ -17,6 +17,10 @@ struct LinceCommands: Commands {
         app.openScene = { [openWindow] in openWindow(id: "main", value: $0) }
     }
 
+    private static func functionKey(_ code: Int) -> KeyEquivalent {
+        KeyEquivalent(Character(UnicodeScalar(code)!))
+    }
+
     var body: some Commands {
         let _ = registerWindowOpener()
         CommandGroup(replacing: .appInfo) {
@@ -44,13 +48,20 @@ struct LinceCommands: Commands {
             Button("Open in New Window") { app.openSelectionInNewWindow() }
                 .disabled(!hasSelection)
             Divider()
-            Button("Close Tab") { app.closeActiveTab() }
+            Button(app.isSplit ? "Close Pane" : "Close Tab") { app.closeActiveTab() }
                 .keyboardShortcut("w")
             Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
                 .keyboardShortcut("w", modifiers: [.command, .shift])
             Button("Reopen Closed Tab or Window") { app.reopenClosed() }
                 .keyboardShortcut("t", modifiers: [.command, .shift])
                 .disabled(!app.canReopenClosed)
+            Divider()
+            Button("Copy to Other Pane") { app.transferToOtherPane(move: false) }
+                .keyboardShortcut(Self.functionKey(NSF5FunctionKey), modifiers: [])
+                .disabled(!hasSelection || !app.isSplit)
+            Button("Move to Other Pane") { app.transferToOtherPane(move: true) }
+                .keyboardShortcut(Self.functionKey(NSF6FunctionKey), modifiers: [])
+                .disabled(!hasSelection || !app.isSplit)
             Divider()
             Button("Get Info") { app.showInspector() }
                 .keyboardShortcut("i")
@@ -118,6 +129,14 @@ struct LinceCommands: Commands {
             }
             .keyboardShortcut("j")
             Divider()
+            Toggle("Split View", isOn: Binding(get: { app.isSplit }, set: { _ in window?.toggleSplit() }))
+                .keyboardShortcut("\\")
+            Button("Swap Panes") { window?.swapPanes() }
+                .keyboardShortcut("u")
+                .disabled(!app.isSplit)
+            Button("Show This Folder in Other Pane") { if let url = app.activeTab?.url { window?.openInOtherPane(url) } }
+                .keyboardShortcut("u", modifiers: [.command, .option])
+            Divider()
             Toggle("Show Sidebar", isOn: Binding(get: { window?.sidebarVisible ?? false }, set: { window?.setSidebarVisible($0) }))
                 .keyboardShortcut("s", modifiers: [.command, .control])
             Toggle("Always Show Tab Bar", isOn: Binding(get: { app.prefs.alwaysShowTabBar },
@@ -177,7 +196,7 @@ struct LinceCommands: Commands {
             Button("Previous Tab") { app.selectTab(offset: -1) }
                 .keyboardShortcut("[", modifiers: [.command, .shift])
             Divider()
-            Button("Move Tab to New Window") { if let tab = app.activeTab { app.moveTabToNewWindow(tab) } }
+            Button("Move Tab to New Window") { if let group = window?.activeGroup { app.moveTabToNewWindow(group) } }
                 .disabled((window?.tabs.count ?? 0) < 2)
             Button("Merge All Windows") { app.mergeAllWindows() }
                 .disabled(app.windows.count < 2)

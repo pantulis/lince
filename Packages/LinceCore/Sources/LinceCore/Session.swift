@@ -9,6 +9,8 @@ public struct SessionState: Codable, Sendable, Equatable {
         public var selection: [String]
         public var expanded: [String]
         public var topVisible: String?
+        /// The second pane of a split tab (the fields above are the left one).
+        public var split: Split?
 
         public init(path: String, back: [String] = [], forward: [String] = [], selection: [String] = [],
                     expanded: [String] = [], topVisible: String? = nil) {
@@ -18,6 +20,24 @@ public struct SessionState: Codable, Sendable, Equatable {
             self.selection = selection
             self.expanded = expanded
             self.topVisible = topVisible
+        }
+    }
+
+    public struct Split: Codable, Sendable, Equatable {
+        /// One element: an array so that `Tab` can contain it.
+        private var panes: [Tab]
+        public var fraction: Double
+        /// 0 for the left pane, 1 for the right one.
+        public var focused: Int
+
+        public var right: Tab? { panes.first }
+
+        public init(right: Tab, fraction: Double = 0.5, focused: Int = 0) {
+            var right = right
+            right.split = nil
+            panes = [right]
+            self.fraction = fraction
+            self.focused = focused
         }
     }
 

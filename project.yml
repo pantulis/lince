@@ -85,7 +85,7 @@ targets:
       base:
         PRODUCT_NAME: Lince
         PRODUCT_BUNDLE_IDENTIFIER: dev.lince.Lince
-        MARKETING_VERSION: 0.4.0
+        MARKETING_VERSION: 0.5.0
         LINCE_APPCAST: appcast.xml
         # Sparkle compares build numbers: scripts/release.sh sets this to the commit count.
         CURRENT_PROJECT_VERSION: 1
@@ -123,7 +123,7 @@ targets:
       base:
         PRODUCT_NAME: lince
         SWIFT_VERSION: "6.0"
-        MARKETING_VERSION: 0.4.0
+        MARKETING_VERSION: 0.5.0
         ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "Apple Development"

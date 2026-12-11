@@ -7,7 +7,7 @@ struct SettingsView: View {
     @AppStorage("settingsPane") private var pane = Pane.general
 
     enum Pane: String, CaseIterable, Identifiable {
-        case general, view, commandLine, privacy
+        case general, view, openWith, commandLine, privacy
 
         var id: String { rawValue }
 
@@ -15,6 +15,7 @@ struct SettingsView: View {
             switch self {
             case .general: "General"
             case .view: "View"
+            case .openWith: "Open With"
             case .commandLine: "Command Line"
             case .privacy: "Privacy"
             }
@@ -24,6 +25,7 @@ struct SettingsView: View {
             switch self {
             case .general: "gearshape"
             case .view: "eye"
+            case .openWith: "arrow.up.forward.app"
             case .commandLine: "terminal"
             case .privacy: "hand.raised"
             }
@@ -42,6 +44,7 @@ struct SettingsView: View {
                 switch pane {
                 case .general: GeneralSettings()
                 case .view: ViewSettings()
+                case .openWith: OpenWithSettings()
                 case .commandLine: CommandLineSettings()
                 case .privacy: PrivacySettings()
                 }

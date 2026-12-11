@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Browser-style favorites bar under the toolbar. Entries are filesystem locations or bookmark
+/// Browser-style favorites bar, in the toolbar row. Entries are filesystem locations or bookmark
 /// folders, which open as drop-down panels and can nest. Files and folders dropped on the bar
 /// become entries. Entries can be dragged to reorder them, into folders, and back out again.
 /// Folders spring open while something is dragged over them.
@@ -347,8 +347,9 @@ struct BarDropDelegate: DropDelegate {
 
     /// Files, or an entry being dragged from a bar. Other text, such as a tab, doesn't belong here.
     func validateDrop(info: DropInfo) -> Bool {
-        if info.hasItemsConforming(to: [.fileURL]) { return true }
-        return NSPasteboard(name: .drag).string(forType: .string)?.hasPrefix(FavoritesBarView.dragPrefix) == true
+        let text = NSPasteboard(name: .drag).string(forType: .string)
+        let ok = info.hasItemsConforming(to: [.fileURL]) || text?.hasPrefix(FavoritesBarView.dragPrefix) == true
+        return ok
     }
 
     func dropEntered(info: DropInfo) { update(info) }
@@ -360,7 +361,9 @@ struct BarDropDelegate: DropDelegate {
 
     private func update(_ info: DropInfo) {
         let pos = position(info)
-        if ui.indicator != pos { ui.indicator = pos }
+        if ui.indicator != pos {
+            ui.indicator = pos
+        }
         if case .into(let id) = pos, target == id, let onSpring {
             ui.springLoad(id, onSpring)
         } else if let target {
@@ -379,6 +382,8 @@ struct BarDropDelegate: DropDelegate {
             ui.indicator = nil
         }
     }
+
+    private var name: String { target.flatMap { store.node($0)?.name } ?? "(empty space)" }
 
     func performDrop(info: DropInfo) -> Bool {
         let pos = position(info)

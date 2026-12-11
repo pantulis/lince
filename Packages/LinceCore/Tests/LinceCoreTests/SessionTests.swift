@@ -3,6 +3,16 @@ import Testing
 @testable import LinceCore
 
 @Suite struct SessionTests {
+    @Test func splitTabsRoundTrip() throws {
+        var left = SessionState.Tab(path: "/left", selection: ["/left/a"])
+        left.split = SessionState.Split(right: .init(path: "/right", back: ["/"]), fraction: 0.3, focused: 1)
+        let state = SessionState(windows: [.init(tabs: [left], selectedIndex: 0)])
+
+        let decoded = try JSONDecoder().decode(SessionState.self, from: JSONEncoder().encode(state))
+        #expect(decoded == state)
+        #expect(decoded.windows[0].tabs[0].split?.right?.path == "/right")
+    }
+
     @Test func readsASingleWindowSessionFromEarlierVersions() throws {
         let old = """
         {"selectedIndex": 1, "tabs": [
