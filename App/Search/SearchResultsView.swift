@@ -40,8 +40,10 @@ struct SearchResultsView: View {
             let urls = urls(for: ids)
             Button("Open") { urls.forEach(open) }
             ForEach(OpenWithRules.choices(for: search.results.filter { ids.contains($0.id) }, rules: app.prefs.openRules), id: \.url) { choice in
-                Button("Open with \(choice.name)") {
+                Button {
                     NSWorkspace.shared.open(Array(urls), withApplicationAt: choice.url, configuration: NSWorkspace.OpenConfiguration())
+                } label: {
+                    Label { Text("Open with \(choice.name)") } icon: { Image(nsImage: Self.menuIcon(choice.url)) }
                 }
             }
             if urls.count == 1, let url = urls.first, let title = app.openRuleTitle(for: url) { Button(title) { app.addOpenRule(for: url) } }
@@ -69,6 +71,12 @@ struct SearchResultsView: View {
                 ContentUnavailableView.search(text: search.text)
             }
         }
+    }
+
+    private static func menuIcon(_ appURL: URL) -> NSImage {
+        let icon = NSWorkspace.shared.icon(forFile: appURL.path)
+        icon.size = NSSize(width: 16, height: 16)
+        return icon
     }
 
     private var sorted: [FileItem] { search.results.sorted(using: sortOrder) }

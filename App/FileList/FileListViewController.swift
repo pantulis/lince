@@ -624,6 +624,7 @@ final class FileListViewController: NSViewController {
             let icon = NSWorkspace.shared.icon(forFile: choice.url.path)
             icon.size = NSSize(width: 16, height: 16)
             item.image = icon
+            if #available(macOS 27.0, *) { item.preferredImageVisibility = .visible }  // macOS 27 hides menu icons unless asked
             menu.addItem(item)
         }
     }
@@ -640,6 +641,7 @@ final class FileListViewController: NSViewController {
             let icon = NSWorkspace.shared.icon(forFile: appURL.path)
             icon.size = NSSize(width: 16, height: 16)
             item.image = icon
+            if #available(macOS 27.0, *) { item.preferredImageVisibility = .visible }  // macOS 27 hides menu icons unless asked
             menu.addItem(item)
             if appURL == def, apps.count > 1 { menu.addItem(.separator()) }
         }
