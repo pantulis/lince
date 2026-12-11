@@ -15,8 +15,11 @@ struct OpenWithSettings: View {
         Form {
             Section {
                 ForEach($prefs.openRules) { $rule in
+                    // Take the id first: reading `rule` inside removeAll reads openRules while it is being changed,
+                    // which Swift's exclusive access check aborts on.
+                    let id = rule.id
                     RuleRow(rule: $rule, pickingType: $pickingType) {
-                        prefs.openRules.removeAll { $0.id == rule.id }
+                        prefs.openRules.removeAll { $0.id == id }
                     }
                 }
                 HStack {
