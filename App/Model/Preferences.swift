@@ -86,6 +86,8 @@ final class Preferences {
     /// Folder for the first tab when nothing is restored, and for new tabs when `newTabLocation` is `.startFolder`.
     var startFolderPath: String? { didSet { defaults.set(startFolderPath, forKey: "startFolderPath") } }
     var newTabLocation: NewTabLocation { didSet { defaults.set(newTabLocation.rawValue, forKey: "newTabLocation") } }
+    /// Settings › Open With: which apps get an "Open with …" item in the right-click menu, and for what.
+    var openRules: [OpenRule] { didSet { saveCodable(openRules, "openRules") } }
     /// Show the Full Disk Access reminder at launch when access is missing.
     var remindFullDiskAccess: Bool { didSet { defaults.set(!remindFullDiskAccess, forKey: "fdaPromptDismissed") } }
 
@@ -121,6 +123,7 @@ final class Preferences {
         startFolderPath = defaults.string(forKey: "startFolderPath")
         newTabLocation = NewTabLocation(rawValue: defaults.string(forKey: "newTabLocation") ?? "") ?? .currentFolder
         remindFullDiskAccess = !defaults.bool(forKey: "fdaPromptDismissed")
+        openRules = Self.loadCodable([OpenRule].self, "openRules", defaults) ?? []
         sortOrder = Self.loadCodable(FileSortOrder.self, "sortOrder", defaults) ?? FileSortOrder()
         let cols = Self.loadCodable([Column].self, "visibleColumns", defaults) ?? [.name, .modified, .size, .kind]
         visibleColumns = Set(cols).union([.name])

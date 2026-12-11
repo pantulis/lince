@@ -37,7 +37,7 @@ final class AppModel {
     /// The window menu commands act on.
     var activeWindow: WindowModel? { windows.first(where: \.isOpen) }
     var activeTab: TabModel? { activeWindow?.activeTab }
-    var allTabs: [TabModel] { windows.flatMap(\.tabs) }
+    var allTabs: [TabModel] { windows.flatMap(\.panes) }
 
     private init() {
         undoManager.levelsOfUndo = 50
@@ -126,7 +126,7 @@ final class AppModel {
 
     func windowClosed(_ window: WindowModel) {
         guard !isTerminating, let i = windows.firstIndex(where: { $0 === window }) else { return }
-        window.tabs.forEach { $0.keepListState() }
+        window.panes.forEach { $0.keepListState() }
         window.unbind()
         window.isOpen = false
         window.listHasFocus = false
@@ -136,7 +136,7 @@ final class AppModel {
             return
         }
         if !window.tabs.isEmpty { noteClosed(.window(window.sessionState)) }
-        window.tabs.forEach { $0.shutDown() }
+        window.panes.forEach { $0.shutDown() }
         windows.remove(at: i)
         updateWatchedPaths()
         scheduleSave()
@@ -156,7 +156,7 @@ final class AppModel {
         // A closed window kept for the Dock icon is superseded by the new one.
         for old in windows where !old.isOpen && old.nsWindow == nil && activeWindow == nil {
             noteClosed(.window(old.sessionState))
-            old.tabs.forEach { $0.shutDown() }
+            old.panes.forEach { $0.shutDown() }
             windows.removeAll { $0 === old }
         }
         windows.insert(window, at: 0)
@@ -175,13 +175,13 @@ final class AppModel {
         return newWindow()
     }
 
-    func moveTabToNewWindow(_ tab: TabModel) {
-        guard let source = tab.window, source.tabs.count > 1 else { return }
+    func moveTabToNewWindow(_ group: WindowTab) {
+        guard let source = group.focused.window, source.tabs.count > 1 else { return }
         let window = WindowModel(app: self, template: source)
-        tab.keepListState()
-        source.remove(tab)
-        window.insert(tab, before: nil)
-        window.selectedTabID = tab.id
+        group.panes.forEach { $0.keepListState() }
+        source.remove(group)
+        window.insert(group, before: nil)
+        window.selectedTabID = group.id
         show(window)
     }
 
@@ -195,8 +195,8 @@ final class AppModel {
             source.insert(tab, before: target)
             source.selectedTabID = selected
         } else {
-            // The other window builds a new list for the tab.
-            tab.keepListState()
+            // The other window builds new lists for the tab.
+            tab.panes.forEach { $0.keepListState() }
             source.remove(tab)
             destination.insert(tab, before: target)
             destination.selectedTabID = tab.id
@@ -320,16 +320,19 @@ final class AppModel {
     /// Selects `urls` once they show up, in every window currently showing `directory`.
     func selectWhenListed(_ urls: [URL], in directory: URL) {
         for window in windows {
-            guard let tab = window.activeTab, tab.url.standardizedFileURL == directory.standardizedFileURL else { continue }
-            tab.pendingSelection = urls
+            for pane in window.activeGroup?.panes ?? [] where pane.url.standardizedFileURL == directory.standardizedFileURL {
+                pane.pendingSelection = urls
+            }
         }
     }
 
     /// Network volumes often don't deliver FSEvents: poll visible directories while the window is key.
     private func pollNetworkVolumes() {
-        guard NSApp.isActive, let tab = activeTab else { return }
-        for node in tab.tree.loadedNodes where !node.isLocalVolume && node.state == .loaded {
-            tab.tree.load(node)
+        guard NSApp.isActive, let group = activeWindow?.activeGroup else { return }
+        for tab in group.panes {
+            for node in tab.tree.loadedNodes where !node.isLocalVolume && node.state == .loaded {
+                tab.tree.load(node)
+            }
         }
     }
 

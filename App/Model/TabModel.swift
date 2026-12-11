@@ -15,7 +15,8 @@ enum SearchScope: String, CaseIterable, Identifiable {
     }
 }
 
-/// One tab: a location, its history, its listing and its selection.
+/// One folder browser: a location, its history, its listing and its selection. A tab shows one,
+/// or two side by side (see `WindowTab`).
 @Observable
 final class TabModel: Identifiable {
     let id = UUID()
@@ -42,8 +43,9 @@ final class TabModel: Identifiable {
     @ObservationIgnored var pendingExpanded: Set<String> = []
     @ObservationIgnored var pendingTopVisible: String?
     @ObservationIgnored weak var listController: FileListViewController?
-    /// The window the tab is in.
+    /// The window and the tab it is shown in.
     weak var window: WindowModel?
+    weak var group: WindowTab?
     @ObservationIgnored var onNavigate: ((TabModel) -> Void)?
 
     init(url: URL, prefs: Preferences, sizer: FolderSizer) {

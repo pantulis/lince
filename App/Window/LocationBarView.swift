@@ -2,6 +2,7 @@ import LinceCore
 import SwiftUI
 
 /// Breadcrumb at rest; an editable path field with Tab completion on ⌘L / ⇧⌘G.
+/// It sits above the file list; in a split tab, each pane has one.
 struct LocationBarView: View {
     @Environment(AppModel.self) private var app
     @Environment(WindowModel.self) private var window
@@ -36,15 +37,60 @@ struct LocationBarView: View {
             }
         }
         .zIndex(10)
-        .onChange(of: window.editLocationToken) { startEditing() }
+        // ⌘L goes to the bar of the folder in use, not to every pane's.
+        .onChange(of: window.editLocationToken) { if window.activeTab === tab { startEditing() } }
     }
+
+    private var inPane: Bool { tab.group?.isSplit == true }
 
     // MARK: Breadcrumb
 
     private var breadcrumb: some View {
         HStack(spacing: 0) {
             let crumbs = Breadcrumb.segments(for: tab.url)
-            ForEach(Array(crumbs.enumerated()), id: \.offset) { index, crumb in
+            // When it doesn't fit, leave out leading folders rather than squeeze every name.
+            ViewThatFits(in: .horizontal) {
+                ForEach(crumbs.indices, id: \.self) { first in
+                    trail(crumbs, from: first)
+                }
+            }
+            .layoutPriority(1)
+            // Clicking empty space starts editing.
+            Color.clear
+                .frame(maxWidth: .infinity, minHeight: 24)
+                .contentShape(Rectangle())
+                .onTapGesture { startEditing() }
+            if window.activeTab === tab {
+                Text("⌘L")
+                    .fixedSize()
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.06)))
+                    .onTapGesture { startEditing() }
+            }
+        }
+    }
+
+    /// The crumbs from `first` on, with the ones before it in a "…" menu.
+    private func trail(_ crumbs: [Breadcrumb.Segment], from first: Int) -> some View {
+        HStack(spacing: 0) {
+            if first > 0 {
+                Menu {
+                    ForEach(Array(crumbs.prefix(first).enumerated()), id: \.offset) { _, crumb in
+                        Button(crumb.title) { go(to: crumb.url) }
+                    }
+                } label: {
+                    Text("…")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .padding(.horizontal, 3)
+                .accessibilityLabel("Enclosing folders")
+            }
+            ForEach(Array(crumbs.enumerated()).dropFirst(first), id: \.offset) { index, crumb in
                 if index > 0 {
                     Image(systemName: "chevron.compact.right")
                         .font(.system(size: 11))
@@ -52,11 +98,7 @@ struct LocationBarView: View {
                         .padding(.horizontal, 1)
                 }
                 Button {
-                    if NSEvent.modifierFlags.contains(.command) {
-                        window.newTab(at: crumb.url, after: tab)
-                    } else {
-                        tab.navigate(to: crumb.url)
-                    }
+                    go(to: crumb.url)
                 } label: {
                     HStack(spacing: 4) {
                         if index == 0 {
@@ -92,18 +134,15 @@ struct LocationBarView: View {
                     }
                 })
             }
-            // Clicking empty space starts editing.
-            Color.clear
-                .frame(maxWidth: .infinity, minHeight: 24)
-                .contentShape(Rectangle())
-                .onTapGesture { startEditing() }
-            Text("⌘L")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1)
-                .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.06)))
-                .onTapGesture { startEditing() }
+        }
+    }
+
+    private func go(to url: URL) {
+        if NSEvent.modifierFlags.contains(.command) {
+            window.newTab(at: url, after: tab)
+        } else {
+            tab.navigate(to: url)
+            if inPane { window.focus(tab) }
         }
     }
 
@@ -135,7 +174,8 @@ struct LocationBarView: View {
                     return .handled
                 }
                 .onChange(of: text) { refreshSuggestions() }
-                .onChange(of: fieldFocused) { if !fieldFocused { stopEditing() } }
+                // Clicking the other pane must leave the keyboard there.
+                .onChange(of: fieldFocused) { if !fieldFocused { stopEditing(refocusList: !inPane) } }
                 .accessibilityLabel("Path")
             Text("Tab")
                 .font(.system(size: 10, weight: .medium))
@@ -169,7 +209,7 @@ struct LocationBarView: View {
             }
         }
         .padding(6)
-        .frame(width: 420, alignment: .leading)
+        .frame(maxWidth: 420, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10).fill(.regularMaterial))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.1)))
         .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
@@ -178,6 +218,7 @@ struct LocationBarView: View {
     // MARK: Behavior
 
     private func startEditing() {
+        tab.group?.focus(tab)
         text = PathCompletion.abbreviate(tab.url) + (tab.url.path == "/" ? "" : "/")
         suggestions = []
         highlighted = 0
@@ -185,11 +226,11 @@ struct LocationBarView: View {
         DispatchQueue.main.async { fieldFocused = true }
     }
 
-    private func stopEditing() {
+    private func stopEditing(refocusList: Bool = true) {
         editing = false
         suggestions = []
         fieldFocused = false
-        tab.listController?.focus()
+        if refocusList { tab.listController?.focus() }
     }
 
     private func refreshSuggestions() {

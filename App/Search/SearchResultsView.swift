@@ -39,6 +39,12 @@ struct SearchResultsView: View {
         .contextMenu(forSelectionType: FileID.self) { ids in
             let urls = urls(for: ids)
             Button("Open") { urls.forEach(open) }
+            ForEach(OpenWithRules.choices(for: search.results.filter { ids.contains($0.id) }, rules: app.prefs.openRules), id: \.url) { choice in
+                Button("Open with \(choice.name)") {
+                    NSWorkspace.shared.open(Array(urls), withApplicationAt: choice.url, configuration: NSWorkspace.OpenConfiguration())
+                }
+            }
+            if urls.count == 1, let url = urls.first, let title = app.openRuleTitle(for: url) { Button(title) { app.addOpenRule(for: url) } }
             Button("Show in Enclosing Folder") { if let u = urls.first { tab.navigate(to: u) } }
             Button("Copy as Pathname") { app.copyPaths(urls) }
             Divider()

@@ -5,7 +5,10 @@ import SwiftUI
 /// SwiftUI wrapper for a tab's AppKit outline view.
 struct FileListRepresentable: NSViewControllerRepresentable {
     let tab: TabModel
+    /// Whether the list is on screen: its tab is selected.
     let isActive: Bool
+    /// Whether it should have the keyboard: on screen and in the focused pane.
+    let isFocused: Bool
 
     func makeNSViewController(context: Context) -> FileListViewController {
         FileListViewController(tab: tab)
@@ -13,7 +16,8 @@ struct FileListRepresentable: NSViewControllerRepresentable {
 
     func updateNSViewController(_ controller: FileListViewController, context: Context) {
         controller.view.isHidden = !isActive
-        if isActive, context.coordinator.wasActive == false {
+        let shown = isActive && context.coordinator.wasActive == false
+        if isFocused, shown {
             DispatchQueue.main.async { controller.focus() }
         }
         context.coordinator.wasActive = isActive
@@ -30,11 +34,12 @@ struct FileListRepresentable: NSViewControllerRepresentable {
 struct FileListContainer: View {
     let tab: TabModel
     let isActive: Bool
+    let isFocused: Bool
     @State private var showSpinner = false
 
     var body: some View {
         ZStack {
-            FileListRepresentable(tab: tab, isActive: isActive)
+            FileListRepresentable(tab: tab, isActive: isActive, isFocused: isFocused)
             if isActive {
                 overlay
             }

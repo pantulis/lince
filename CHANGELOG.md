@@ -5,6 +5,20 @@ GitHub and in the update window (see [docs/RELEASING.md](docs/RELEASING.md)).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-11
+
+### Added
+
+- **Split view.** ⌘\ or the toolbar button shows two folders side by side in a tab, each with its
+  own path bar. Drag between them, copy or move with **F5** and **F6**, switch with **⇥**, swap with ⌘U, or right-click a
+  folder and choose **Open in Other Pane**.
+- **Open with your own apps.** Settings › Open With pairs types of items (picked from the file types macOS and your apps know, or from a sample file) with apps, and the right-click menu then offers **Open with …** for matching files and folders. Right-click a file and choose **Add Open With Rule for …** to start a rule for its type.
+
+### Changed
+
+- The favorites bar now sits in the toolbar, next to the back and forward buttons, and the location
+  bar is below it, above the file list.
+
 ## [0.4.0] - 2026-12-08
 
 ### Added
@@ -118,7 +132,8 @@ The first release.
 - The **`lince` command-line tool** opens folders in Lince from Terminal.
 - **Automatic updates**, signed and notarized by Apple.
 
-[Unreleased]: https://github.com/pantulis/lince/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/pantulis/lince/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/pantulis/lince/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/pantulis/lince/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/pantulis/lince/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/pantulis/lince/compare/v0.1.1...v0.2.0

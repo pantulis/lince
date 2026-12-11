@@ -113,6 +113,8 @@ struct FileItem: Identifiable, Sendable, Hashable {
 ## 7. UI layer
 
 ### Window & tabs
+
+- A `WindowTab` is one entry in the strip and holds one or two `TabModel`s (folder browsers). "The active tab" in commands and panels means the focused browser.
 - A SwiftUI `WindowGroup` keyed by the window model's id. SwiftUI's own restoration and external-event handling are off: Lince restores windows from its session and opens files sent to it itself (including the first window when launched to open a folder, which macOS doesn't create).
 - `AppModel` holds what's app-wide (preferences, bookmarks, operations, undo, the folder watcher) and `[WindowModel]`, front to back. `WindowModel` holds `[TabModel]`, the selected tab, layout and focus.
 - Views read their `WindowModel` from the environment, never "the active window": a drag over a background window doesn't make it key. Menu commands use `AppModel.activeWindow`.

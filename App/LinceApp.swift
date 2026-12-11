@@ -101,11 +101,15 @@ enum DebugSnapshot {
                 AppModel.shared.go(to: URL(fileURLWithPath: open))
             }
         }
+        // Screenshots: LINCE_APPEARANCE=light|dark, whatever the system uses.
+        if let appearance = env["LINCE_APPEARANCE"] {
+            NSApp.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
+        }
         guard let path = env["LINCE_SNAPSHOT"] else { return }
         let delay = Double(env["LINCE_SNAPSHOT_DELAY"] ?? "3") ?? 3
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             if let script = env["LINCE_SCRIPT"] { run(script) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + (Double(env["LINCE_SNAPSHOT_AFTER"] ?? "1.5") ?? 1.5)) {
                 capture(to: path)
                 if env["LINCE_SNAPSHOT_QUIT"] != nil { NSApp.terminate(nil) }
             }
@@ -126,7 +130,13 @@ enum DebugSnapshot {
             case "spotlight": if parts.count > 1 { app.activeTab?.searchText = parts[1]; app.activeTab?.searchScope = .subfolders }
             case "newTab": if parts.count > 1 { app.activeWindow?.newTab(at: URL(fileURLWithPath: parts[1]), select: false) }
             case "newWindow": if parts.count > 1 { app.newWindow([URL(fileURLWithPath: parts[1])]) }
-            case "moveTabToNewWindow": if let tab = app.activeTab { app.moveTabToNewWindow(tab) }
+            case "moveTabToNewWindow": if let group = app.activeWindow?.activeGroup { app.moveTabToNewWindow(group) }
+            case "split": app.activeWindow?.toggleSplit()
+            case "focusList": app.activeList?.focus()
+            case "otherPane": app.activeWindow?.focusOtherPane()
+            case "swap": app.activeWindow?.swapPanes()
+            case "openOther": if parts.count > 1 { app.activeWindow?.openInOtherPane(URL(fileURLWithPath: parts[1])) }
+            case "copyOther": app.transferToOtherPane(move: false)
             case "mergeWindows": app.mergeAllWindows()
             case "closeWindow": app.activeWindow?.close()
             case "reopen": app.reopenClosed()
@@ -155,6 +165,18 @@ enum DebugSnapshot {
             case "preview":
                 if let url = app.activeList?.selectedURLs.first, MarkdownPreview.isMarkdown(url) { MarkdownPreview.shared.show(url) }
             case "cliInstaller": app.showCLIInstaller()
+            case "settings":
+                UserDefaults.standard.set(parts.count > 1 ? parts[1] : "openWith", forKey: "settingsPane")
+                NSApp.activate(ignoringOtherApps: true)
+                if let item = NSApp.mainMenu?.items.first?.submenu?.items.first(where: { $0.title.hasPrefix("Settings") }), let action = item.action {
+                    NSApp.sendAction(action, to: item.target, from: item)
+                } else {
+                    NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+                }
+            case "printMenu":
+                let selected = app.activeList?.selectedRows.map(\.item.name).joined(separator: ", ") ?? ""
+                let titles = app.activeList?.contextMenu().items.map { $0.isSeparatorItem ? "-" : $0.title } ?? []
+                FileHandle.standardError.write(Data("MENU [\(selected)]: \(titles.joined(separator: " | "))\n".utf8))
             case "window": if parts.count > 1 { NotificationCenter.default.post(name: .debugOpenWindow, object: parts[1]) }
             case "barFolder", "barSubfolder":
                 // barFolder=N opens the Nth bar entry's panel; barSubfolder=N opens row N of the last panel.
@@ -175,7 +197,7 @@ enum DebugSnapshot {
     static func capture(to path: String) {
         for (i, w) in AppModel.shared.windows.enumerated() {
             let selection = w.activeTab?.selection.map(\.name).joined(separator: " ") ?? ""
-            FileHandle.standardError.write(Data("WINDOWS after \(i): \(w.tabs.map(\.title)) open=\(w.isOpen) sheet=\(w.nsWindow?.attachedSheet != nil) selected=[\(selection)]\n".utf8))
+            FileHandle.standardError.write(Data("WINDOWS after \(i): \(w.tabs.map(\.title)) open=\(w.isOpen) sheet=\(w.nsWindow?.attachedSheet != nil) listFocus=\(w.listHasFocus) pane=\(w.activeGroup?.focusedIndex ?? 0) selected=[\(selection)]\n".utf8))
         }
         // Other main windows go to -window1.png and so on.
         for (i, other) in AppModel.shared.windows.dropFirst().enumerated() {
@@ -183,6 +205,25 @@ enum DebugSnapshot {
             view.cacheDisplay(in: view.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?
                 .write(to: URL(fileURLWithPath: path.replacingOccurrences(of: ".png", with: "-window\(i + 1).png")))
+        }
+        // The Markdown preview, if it's open, goes to -preview.png.
+        if let panel = NSApp.windows.first(where: { $0 is MarkdownPreviewPanel && $0.isVisible }),
+           let view = panel.contentView?.superview, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?
+                .write(to: URL(fileURLWithPath: path.replacingOccurrences(of: ".png", with: "-preview.png")))
+        }
+        for (i, w) in NSApp.windows.enumerated() {
+            FileHandle.standardError.write(Data("WINDOW \(i): \(type(of: w)) \"\(w.title)\" visible=\(w.isVisible) \(Int(w.frame.width))x\(Int(w.frame.height))\n".utf8))
+        }
+        // Any other visible window (Settings, popovers) goes to -extraN.png.
+        for (i, w) in NSApp.windows.enumerated()
+        where w.isVisible && !(w is MarkdownPreviewPanel) && AppModel.shared.windows.allSatisfy({ $0.nsWindow !== w }) {
+            guard let view = w.contentView?.superview ?? w.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            FileHandle.standardError.write(Data("EXTRA \(i): \(type(of: w)) \"\(w.title)\" \(Int(w.frame.width))x\(Int(w.frame.height))\n".utf8))
+            try? rep.representation(using: .png, properties: [:])?
+                .write(to: URL(fileURLWithPath: path.replacingOccurrences(of: ".png", with: "-extra\(i).png")))
         }
         guard let window = AppModel.shared.activeWindow?.nsWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
               let view = window.contentView?.superview ?? window.contentView else { return }
@@ -201,6 +242,9 @@ enum DebugSnapshot {
         for (i, panel) in NSApp.windows.filter({ $0 is FolderPanel && $0.isVisible }).enumerated() {
             guard let pv = panel.contentView, let prep = pv.bitmapImageRepForCachingDisplay(in: pv.bounds) else { continue }
             pv.cacheDisplay(in: pv.bounds, to: prep)
+            // Where it sits over the main window, from the window's top left, in points.
+            let origin = CGPoint(x: panel.frame.minX - window.frame.minX, y: window.frame.maxY - panel.frame.maxY)
+            FileHandle.standardError.write(Data("PANEL \(i) \(Int(origin.x)) \(Int(origin.y))\n".utf8))
             try? prep.representation(using: .png, properties: [:])?
                 .write(to: URL(fileURLWithPath: path.replacingOccurrences(of: ".png", with: "-panel\(i).png")))
         }

@@ -204,13 +204,36 @@ extension AppModel {
         if let window = activeWindow { window.newTabFromCurrent() } else { ensureWindow() }
     }
 
-    /// ⌘W: closes the tab, or whatever other window is in front (About, Quick Look…).
+    /// ⌘W: closes the focused pane of a split tab, else the tab, or whatever other window is in
+    /// front (About, Quick Look…).
     func closeActiveTab() {
         if let key = NSApp.keyWindow, !windows.contains(where: { $0.nsWindow === key }) {
             key.performClose(nil)
-        } else if let window = activeWindow, let tab = window.activeTab {
-            window.closeTab(tab)
+        } else if let window = activeWindow, let group = window.activeGroup {
+            if group.isSplit { window.closePane(group.focused) } else { window.closeTab(group) }
         }
+    }
+
+    // MARK: Split view
+
+    var isSplit: Bool { activeWindow?.activeGroup?.isSplit ?? false }
+
+    /// Copies or moves the selection into the other pane's folder.
+    func transferToOtherPane(move: Bool) {
+        guard let window = activeWindow, let group = window.activeGroup, let other = group.other else { return }
+        let destination = other.url.standardizedFileURL
+        let urls = group.focused.selection.map(\.url)
+        // Nothing to do where it already is, and a folder can't go inside itself.
+        let possible = !urls.isEmpty && urls.allSatisfy { url in
+            let path = url.standardizedFileURL.path
+            return url.deletingLastPathComponent().standardizedFileURL.path != destination.path
+                && destination.path != path && !destination.path.hasPrefix(path + "/")
+        }
+        guard possible else {
+            NSSound.beep()
+            return
+        }
+        operations.transfer(urls, to: destination, move: move, window: window)
     }
 
     func openSelectionInNewWindow() {

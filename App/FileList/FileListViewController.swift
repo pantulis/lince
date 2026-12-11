@@ -11,7 +11,10 @@ final class FileOutlineView: NSOutlineView {
 
     override func becomeFirstResponder() -> Bool {
         let ok = super.becomeFirstResponder()
-        if ok { controller?.tab?.window?.listHasFocus = true }
+        if ok, let tab = controller?.tab {
+            tab.window?.listHasFocus = true
+            tab.group?.focus(tab)
+        }
         return ok
     }
 
@@ -23,7 +26,14 @@ final class FileOutlineView: NSOutlineView {
 
     override func keyDown(with event: NSEvent) {
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        let split = controller?.tab?.group?.isSplit == true
         switch event.keyCode {
+        case 48 where split && (flags.isEmpty || flags == .shift): // ⇥: the other pane
+            controller?.tab?.window?.focusOtherPane()
+        case 96 where split && flags.isEmpty: // F5
+            AppModel.shared.transferToOtherPane(move: false)
+        case 97 where split && flags.isEmpty: // F6
+            AppModel.shared.transferToOtherPane(move: true)
         case 36 where flags.isEmpty, 76 where flags.isEmpty: // Return / Enter: rename (Finder)
             controller?.beginRename()
         case 125 where flags == .command: // ⌘↓ open
@@ -44,6 +54,8 @@ final class FileOutlineView: NSOutlineView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
+        // The menu's commands act on this list, so its pane takes the focus.
+        window?.makeFirstResponder(self)
         let point = convert(event.locationInWindow, from: nil)
         let row = self.row(at: point)
         if row >= 0, !selectedRowIndexes.contains(row) {
@@ -218,10 +230,30 @@ final class FileListViewController: NSViewController {
     private func fitNameColumn() {
         guard let name = outline.tableColumn(withIdentifier: .init(Column.name.rawValue)) else { return }
         let available = scrollView.contentSize.width
-        let others = outline.tableColumns.filter { $0 !== name }.reduce(CGFloat(0)) { $0 + $1.width }
+        hideColumnsThatDoNotFit(in: available)
+        let others = outline.tableColumns.filter { $0 !== name && !$0.isHidden }.reduce(CGFloat(0)) { $0 + $1.width }
         let spacing = outline.intercellSpacing.width * CGFloat(outline.numberOfColumns) + 24
         let target = max(name.minWidth, available - others - spacing)
         if abs(name.width - target) > 1 { name.width = target }
+    }
+
+    /// In a split tab's narrow panes, leaves out the columns that would push the names off:
+    /// Kind first, then the dates, then the rest. The user's column settings don't change.
+    private func hideColumnsThatDoNotFit(in available: CGFloat) {
+        let others = outline.tableColumns.filter { $0.identifier.rawValue != Column.name.rawValue }
+        let split = tab?.group?.isSplit == true
+        var needed = others.reduce(CGFloat(0)) { $0 + $1.width + outline.intercellSpacing.width }
+        let dropOrder: [Column] = [.kind] + Column.allCases.filter { ![.name, .kind, .size].contains($0) }.reversed() + [.size]
+        var hidden: Set<String> = []
+        for column in dropOrder where split && needed > available - 180 {
+            guard let tc = others.first(where: { $0.identifier.rawValue == column.rawValue }) else { continue }
+            hidden.insert(column.rawValue)
+            needed -= tc.width + outline.intercellSpacing.width
+        }
+        for tc in others {
+            let hide = hidden.contains(tc.identifier.rawValue)
+            if tc.isHidden != hide { tc.isHidden = hide }
+        }
     }
 
     /// Brings the table's columns in line with the visible-columns preference. Columns are
@@ -534,12 +566,24 @@ final class FileListViewController: NSViewController {
         if rows.count == 1, folderToOpen(rows[0].item) != nil {
             _ = add("Open in New Tab", #selector(menuOpenInNewTab), nil)
             _ = add("Open in New Window", #selector(menuOpenInNewWindow), nil)
+            _ = add("Open in Other Pane", #selector(menuOpenInOtherPane), nil)
+        }
+        // Settings › Open With: for folders they go with the other Open items, for files after Open With.
+        let ruleChoices = OpenWithRules.choices(for: rows.map(\.item), rules: app.prefs.openRules)
+        let onlyFolders = rows.allSatisfy { $0.item.isContainer }
+        if onlyFolders { addRuleItems(ruleChoices, to: menu) }
+        if let other = tab?.group?.other {
+            menu.addItem(.separator())
+            _ = add("Copy to “\(other.title)”", #selector(menuCopyToOtherPane), "arrow.right.doc.on.clipboard")
+            _ = add("Move to “\(other.title)”", #selector(menuMoveToOtherPane), "arrow.right.square")
         }
         if rows.count == 1, !rows[0].item.isContainer {
             let openWith = NSMenuItem(title: "Open With", action: nil, keyEquivalent: "")
             openWith.submenu = openWithMenu(for: rows[0].item.url)
             menu.addItem(openWith)
         }
+        if !onlyFolders { addRuleItems(ruleChoices, to: menu) }
+        if rows.count == 1, let url = selectedURLs.first, let title = app.openRuleTitle(for: url) { _ = add(title, #selector(menuAddOpenRule), nil) }
         menu.addItem(.separator())
         if TrashMonitor.areTrashed(selectedURLs) {
             _ = add("Put Back", #selector(menuPutBack), "arrow.uturn.backward")
@@ -571,6 +615,19 @@ final class FileListViewController: NSViewController {
         return menu
     }
 
+    /// "Open with <app>" for each app a rule in Settings › Open With picked for this selection.
+    private func addRuleItems(_ choices: [OpenWithRules.Choice], to menu: NSMenu) {
+        for choice in choices {
+            let item = NSMenuItem(title: "Open with \(choice.name)", action: #selector(menuOpenWith(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = choice.url
+            let icon = NSWorkspace.shared.icon(forFile: choice.url.path)
+            icon.size = NSSize(width: 16, height: 16)
+            item.image = icon
+            menu.addItem(item)
+        }
+    }
+
     private func openWithMenu(for url: URL) -> NSMenu {
         let menu = NSMenu()
         let apps = NSWorkspace.shared.urlsForApplications(toOpen: url)
@@ -592,6 +649,9 @@ final class FileListViewController: NSViewController {
     @objc private func menuOpen() { openSelection(inNewTab: false) }
     @objc private func menuOpenInNewTab() { openSelection(inNewTab: true) }
     @objc private func menuOpenInNewWindow() { app.newWindow(selectedFolders) }
+    @objc private func menuOpenInOtherPane() { if let folder = selectedFolders.first { tab?.window?.openInOtherPane(folder) } }
+    @objc private func menuCopyToOtherPane() { app.transferToOtherPane(move: false) }
+    @objc private func menuMoveToOtherPane() { app.transferToOtherPane(move: true) }
     @objc private func menuTrash() { app.operations.trash(selectedURLs) }
     @objc private func menuPutBack() { app.operations.putBack(selectedURLs) }
     @objc private func menuGetInfo() { tab?.window?.inspectorVisible = true }
@@ -616,6 +676,10 @@ final class FileListViewController: NSViewController {
         } else {
             NSWorkspace.shared.activateFileViewerSelecting(urls)
         }
+    }
+
+    @objc private func menuAddOpenRule() {
+        if let url = selectedURLs.first { app.addOpenRule(for: url) }
     }
 
     @objc private func menuOpenWith(_ sender: NSMenuItem) {
