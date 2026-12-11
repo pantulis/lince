@@ -5,6 +5,12 @@ GitHub and in the update window (see [docs/RELEASING.md](docs/RELEASING.md)).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-11
+
+### Fixed
+
+- Lince crashed when you removed a rule in Settings › Open With.
+
 ## [0.5.0] - 2026-12-11
 
 ### Added
@@ -132,7 +138,8 @@ The first release.
 - The **`lince` command-line tool** opens folders in Lince from Terminal.
 - **Automatic updates**, signed and notarized by Apple.
 
-[Unreleased]: https://github.com/pantulis/lince/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/pantulis/lince/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/pantulis/lince/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/pantulis/lince/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/pantulis/lince/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/pantulis/lince/compare/v0.2.0...v0.3.0
