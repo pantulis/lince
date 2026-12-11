@@ -221,9 +221,16 @@ enum DebugSnapshot {
         where w.isVisible && !(w is MarkdownPreviewPanel) && AppModel.shared.windows.allSatisfy({ $0.nsWindow !== w }) {
             guard let view = w.contentView?.superview ?? w.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
             view.cacheDisplay(in: view.bounds, to: rep)
-            FileHandle.standardError.write(Data("EXTRA \(i): \(type(of: w)) \"\(w.title)\" \(Int(w.frame.width))x\(Int(w.frame.height))\n".utf8))
+            FileHandle.standardError.write(Data("EXTRA \(i): \(type(of: w)) \"\(w.title)\" \(Int(w.frame.width))x\(Int(w.frame.height)) id=\(w.windowNumber)\n".utf8))
             try? rep.representation(using: .png, properties: [:])?
                 .write(to: URL(fileURLWithPath: path.replacingOccurrences(of: ".png", with: "-extra\(i).png")))
+            // LINCE_WINDOW_CAPTURE=1: also a real window capture (rounded, with its shadow) to -windowN.png.
+            if ProcessInfo.processInfo.environment["LINCE_WINDOW_CAPTURE"] != nil, w.styleMask.contains(.titled) {
+                let task = Process()
+                task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                task.arguments = ["-x", "-l", String(w.windowNumber), path.replacingOccurrences(of: ".png", with: "-window-extra\(i).png")]
+                do { try task.run(); task.waitUntilExit(); FileHandle.standardError.write(Data("SCREENCAPTURE status \(task.terminationStatus)\n".utf8)) } catch { FileHandle.standardError.write(Data("SCREENCAPTURE \(error)\n".utf8)) }
+            }
         }
         guard let window = AppModel.shared.activeWindow?.nsWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
               let view = window.contentView?.superview ?? window.contentView else { return }

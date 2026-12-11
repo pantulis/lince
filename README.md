@@ -46,6 +46,13 @@ open it in a new tab.
 **Favorites bar.** Entries on the bar open a folder or file in one click. Group entries into folders on the bar: a folder opens as a menu, and **Open All in Tabs** opens everything in it at once.
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/open-with-dark.png">
+  <img alt="Settings, Open With: four rules pairing PDF documents with Preview and Safari, Markdown documents with TextEdit and Folders with Terminal" src="docs/screenshots/open-with-light.png">
+</picture>
+
+**Open with your own apps.** In Settings › Open With, add a rule: pick a kind of item from the list of types macOS and your apps know (or **Choose a File…** to use a sample), then the app that should open it. Matching files and folders then get **Open with …** items in the right-click menu, with the app's icon. Right-click a file and choose **Add Open With Rule for …** to start a rule for its type, with the app list already open. Nothing to type, and no Finder extensions needed.
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/filter-dark.png">
   <img alt="The Downloads folder filtered by &quot;pdf&quot;, showing two PDF files and the search scope buttons" src="docs/screenshots/filter-light.png">
 </picture>

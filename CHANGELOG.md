@@ -12,7 +12,7 @@ GitHub and in the update window (see [docs/RELEASING.md](docs/RELEASING.md)).
 - **Split view.** ⌘\ or the toolbar button shows two folders side by side in a tab, each with its
   own path bar. Drag between them, copy or move with **F5** and **F6**, switch with **⇥**, swap with ⌘U, or right-click a
   folder and choose **Open in Other Pane**.
-- **Open with your own apps.** Settings › Open With pairs types of items (picked from the file types macOS and your apps know, or from a sample file) with apps, and the right-click menu then offers **Open with …** for matching files and folders. Right-click a file and choose **Add Open With Rule for …** to start a rule for its type.
+- **Open with your own apps.** Settings › Open With pairs types of items (picked from the file types macOS and your apps know, or from a sample file) with apps, and the right-click menu then offers **Open with …**, with the app's icon, for matching files and folders. Right-click a file and choose **Add Open With Rule for …** to start a rule for its type.
 
 ### Changed
 
